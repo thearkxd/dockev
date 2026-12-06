@@ -55,6 +55,7 @@ Ever found yourself:
   - Pin the widget to keep it visible while you work.
 
 ### 🛠️ System Overview
+- **🔄 Automatic Updates**: New versions download in the background from GitHub Releases; restart when it suits you
 - **🔔 System Tray**: Application stays running in the background for instant access
 - **🔒 Single Instance**: Smart handling prevents duplicate processes
 - **⚡ Zero Distraction**: Minimized to tray by default when closed
@@ -242,6 +243,15 @@ npm run build
 # Build Electron app (requires electron-builder)
 npm run build:electron
 ```
+
+### Releasing an update
+
+1. Bump `version` in `package.json` and commit.
+2. Push a tag: `git tag v1.1.0 && git push origin v1.1.0`.
+3. The **Release** workflow builds Windows, macOS and Linux and uploads installers plus update metadata (`latest*.yml`) to a **draft** GitHub release.
+4. Publish the draft — installed apps pick it up within a few hours (or via Settings → Updates → Check now).
+
+macOS can only auto-update code-signed builds; Windows and Linux (AppImage) work unsigned.
 
 Installers are written to `release/` (NSIS on Windows, DMG on macOS, AppImage on Linux). The electron-builder configuration lives in the `build` section of `package.json`.
 

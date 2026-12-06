@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Automatic updates from GitHub Releases (electron-updater): background download, "Restart & update" prompt, Settings → Updates, tray "Check for updates"
 - New minimal "Graphite" design across the app (list/grid views, pinned favorites, calmer detail page)
 - Command palette with ranking, recent projects and commands (`Ctrl/Cmd+K`)
 - Favorites, archive (as a project flag), personal notes per project

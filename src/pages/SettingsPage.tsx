@@ -7,7 +7,8 @@ import { confirmDialog } from "../components/ui/ConfirmDialog";
 import { IdeIcon } from "../components/ui/IdeIcon";
 import { Select } from "../components/ui/FormControls";
 import { Symbol } from "../components/ui/Symbol";
-import { useProjects } from "../state/ProjectsContext";
+import { ipcErrorMessage, useProjects } from "../state/ProjectsContext";
+import { useUpdater } from "../hooks/useUpdater";
 import type { Category } from "../types/Category";
 import type { IDE, PackageManager, Settings } from "../types/Settings";
 import { modKey } from "../utils/pathUtils";
@@ -52,6 +53,59 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 		>
 			<span className={`absolute top-0.5 size-4 rounded-full transition-all ${checked ? "left-[18px] bg-on-primary" : "left-0.5 bg-text-secondary"}`} />
 		</button>
+	);
+}
+
+function UpdatesSection() {
+	const { state, version, check, install } = useUpdater();
+	if (!window.dockevUpdater) return null;
+
+	let hint = "Dockev checks GitHub for new versions automatically.";
+	let action: ReactNode = (
+		<button className="btn-secondary ml-auto" onClick={() => check()} disabled={state?.status === "checking"}>
+			{state?.status === "checking" ? "Checking…" : "Check now"}
+		</button>
+	);
+
+	switch (state?.status) {
+		case "unsupported":
+			hint = state.reason;
+			action = null;
+			break;
+		case "not-available":
+			hint = `You're up to date · checked ${new Date(state.lastChecked).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+			break;
+		case "available":
+			hint = `Version ${state.version} found — downloading…`;
+			action = null;
+			break;
+		case "downloading":
+			hint = `Downloading ${state.version} — ${state.percent}%`;
+			action = (
+				<div className="ml-auto h-1 w-full overflow-hidden rounded-full bg-elevated">
+					<div className="h-full bg-primary transition-[width]" style={{ width: `${state.percent}%` }} />
+				</div>
+			);
+			break;
+		case "downloaded":
+			hint = `Version ${state.version} is ready to install.`;
+			action = (
+				<button className="btn-primary ml-auto" onClick={() => install()?.catch((error) => toast.error(ipcErrorMessage(error)))}>
+					Restart & update
+				</button>
+			);
+			break;
+		case "error":
+			hint = state.message;
+			break;
+	}
+
+	return (
+		<Section title="Updates">
+			<Row label={version ? `Dockev ${version}` : "Dockev"} hint={hint}>
+				{action}
+			</Row>
+		</Section>
 	);
 }
 
@@ -306,6 +360,8 @@ export function SettingsPage() {
 							/>
 						</Row>
 					</Section>
+
+					<UpdatesSection />
 
 					<Section title="Keyboard shortcuts">
 						{SHORTCUTS.map(([keys, label]) => (

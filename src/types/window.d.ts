@@ -79,6 +79,16 @@ export interface TrayProject {
 	ideCommand?: string;
 }
 
+export type UpdateState =
+	| { status: "unsupported"; reason: string }
+	| { status: "idle"; lastChecked?: number }
+	| { status: "checking" }
+	| { status: "available"; version: string }
+	| { status: "downloading"; version: string; percent: number }
+	| { status: "downloaded"; version: string; notes?: string }
+	| { status: "not-available"; lastChecked: number }
+	| { status: "error"; message: string };
+
 type Unsubscribe = () => void;
 
 declare global {
@@ -115,6 +125,13 @@ declare global {
 				diagnose: (projectPath: string) => Promise<"repo" | "none" | "unsafe">;
 				trustDirectory: (projectPath: string) => Promise<boolean>;
 			};
+		};
+		dockevUpdater?: {
+			getState: () => Promise<UpdateState>;
+			getVersion: () => Promise<string>;
+			check: () => Promise<UpdateState>;
+			install: () => Promise<boolean>;
+			onState: (callback: (state: UpdateState) => void) => Unsubscribe;
 		};
 		dockevFiles?: {
 			getPathForFile: (file: File) => string;

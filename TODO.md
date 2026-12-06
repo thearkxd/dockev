@@ -278,7 +278,7 @@
 - [ ] Workspace grupları (birden fazla projeyi tek tıkla aç)
 - [x] Genişletilmiş tech detection (Flutter, .NET, Java/Gradle, PHP/Composer, Docker) + lockfile'dan paket yöneticisi seçimi
 - [ ] Özelleştirilebilir global kısayollar, "açılışta başlat"
-- [ ] Otomatik güncelleme (`electron-updater` + GitHub Releases)
+- [x] Otomatik güncelleme (`electron-updater` + GitHub Releases) — macOS için code signing gerekli
 
 #### Uzun vade
 - [ ] Basit git işlemleri (fetch/pull, branch değiştir, commit)

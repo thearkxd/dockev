@@ -8,6 +8,7 @@ import { fixMacPath } from "./lib/process.js";
 import { registerGitIpc } from "./ipc/git.js";
 import { launchIde, registerLaunchIpc } from "./ipc/launch.js";
 import { registerProjectIpc } from "./ipc/project.js";
+import { checkForUpdates, getUpdateState, registerUpdater } from "./ipc/updater.js";
 
 // Compiled to dist-electron/main.js — the app root is one level up.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -221,6 +222,14 @@ function updateTray() {
 			{ label: "Recent projects", submenu: projectItems.length > 0 ? projectItems : [{ label: "No projects", enabled: false }] },
 			{ type: "separator" },
 			{
+				label: "Check for updates",
+				enabled: getUpdateState().status !== "unsupported",
+				click: () => {
+					showMainWindow();
+					void checkForUpdates();
+				}
+			},
+			{
 				label: "Quit",
 				click: () => {
 					isQuitting = true;
@@ -325,6 +334,11 @@ if (!app.requestSingleInstanceLock()) {
 		registerGitIpc();
 		registerProjectIpc();
 		registerLaunchIpc(notifyProjectOpened);
+		registerUpdater({
+			beforeInstall: () => {
+				isQuitting = true;
+			}
+		});
 
 		createMainWindow();
 		createTray();

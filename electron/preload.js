@@ -8,6 +8,14 @@ function subscribe(channel, callback) {
 	return () => ipcRenderer.removeListener(channel, listener);
 }
 
+contextBridge.exposeInMainWorld("dockevUpdater", {
+	getState: () => ipcRenderer.invoke("updater:getState"),
+	getVersion: () => ipcRenderer.invoke("updater:getVersion"),
+	check: () => ipcRenderer.invoke("updater:check"),
+	install: () => ipcRenderer.invoke("updater:install"),
+	onState: (callback) => subscribe("updater:state", callback)
+});
+
 contextBridge.exposeInMainWorld("dockevWindow", {
 	platform: process.platform,
 	minimize: () => ipcRenderer.invoke("window:minimize"),

@@ -8,6 +8,7 @@ import { WidgetPage } from "./pages/WidgetPage";
 import { PageTransition } from "./components/shared/PageTransition";
 import { Spotlight } from "./components/shared/Spotlight";
 import { ConfirmHost } from "./components/ui/ConfirmDialog";
+import { UpdateNotifier } from "./components/shared/UpdateNotifier";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ProjectsProvider } from "./state/ProjectsContext";
 
@@ -47,6 +48,7 @@ export default function App() {
 						</Routes>
 					</PageTransition>
 					{!isWidget && <Spotlight isOpen={isSpotlightOpen} onClose={() => setIsSpotlightOpen(false)} />}
+					{!isWidget && <UpdateNotifier />}
 					<ConfirmHost />
 					<Toaster
 						position="bottom-right"

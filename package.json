@@ -31,7 +31,7 @@
 		"dev": "npm run build:main && concurrently -k -n vite,tsc,electron \"vite\" \"tsc -p tsconfig.electron.json -w --preserveWatchOutput\" \"wait-on http://localhost:5173 && electron .\"",
 		"build:main": "tsc -p tsconfig.electron.json",
 		"build": "tsc -b && vite build && npm run build:main",
-		"build:electron": "npm run build && electron-builder",
+		"build:electron": "npm run build && electron-builder --publish never",
 		"icons": "node scripts/build-icons.mjs",
 		"lint": "eslint .",
 		"lint:fix": "eslint . --fix",
@@ -40,7 +40,8 @@
 		"test": "vitest",
 		"test:ui": "vitest --ui",
 		"test:coverage": "vitest --coverage",
-		"test:run": "vitest run"
+		"test:run": "vitest run",
+		"release": "npm run build && electron-builder --publish always"
 	},
 	"build": {
 		"appId": "com.thearkxd.dockev",
@@ -65,16 +66,28 @@
 			"createStartMenuShortcut": true
 		},
 		"mac": {
-			"target": "dmg",
+			"target": [
+				"dmg",
+				"zip"
+			],
 			"icon": "public/dockev_logo_light_wbg.png"
 		},
 		"linux": {
 			"target": "AppImage",
 			"icon": "public/dockev_logo_light_wbg.png"
-		}
+		},
+		"publish": [
+			{
+				"provider": "github",
+				"owner": "thearkxd",
+				"repo": "dockev",
+				"releaseType": "draft"
+			}
+		]
 	},
 	"dependencies": {
 		"cross-spawn": "^8.0.0",
+		"electron-updater": "^6.8.11",
 		"which": "^7.0.0"
 	},
 	"devDependencies": {

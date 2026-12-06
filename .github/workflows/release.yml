@@ -1,10 +1,18 @@
 name: Release
 
+# Push a tag like v1.1.0 (matching package.json "version").
+# Each OS uploads its installer + update metadata (latest*.yml, blockmaps)
+# to the same draft GitHub release. Publish the draft to ship the update:
+# installed apps only see published (non-draft) releases.
+
 on:
   push:
     tags:
       - "v*.*.*"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -15,7 +23,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     env:
-      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,12 +32,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:run
-      - run: npm run build:electron
+      - run: npm run release
       - uses: actions/upload-artifact@v4
         with:
           name: dockev-${{ matrix.os }}
           path: |
             release/*.exe
             release/*.dmg
+            release/*.zip
             release/*.AppImage
-          if-no-files-found: error
+            release/*.yml
+          if-no-files-found: warn
