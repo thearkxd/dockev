@@ -9,8 +9,16 @@
 @tailwind utilities;
 
 @layer base {
-	html {
+	/* Main window: dark canvas. The widget window is transparent, so it must not
+	   get an opaque canvas (color-scheme: dark paints one) or body background. */
+	html:not(.is-widget) {
 		color-scheme: dark;
+		background: #0a0a0b;
+	}
+
+	html.is-widget,
+	html.is-widget body {
+		background: transparent !important;
 	}
 
 	body {

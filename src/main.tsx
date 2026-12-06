@@ -7,6 +7,9 @@ import { registerIcons } from "./utils/icons";
 
 registerIcons();
 
+// Mark the transparent widget window before first paint (see index.css).
+if (window.location.hash.startsWith("#/widget")) document.documentElement.classList.add("is-widget");
+
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Root element not found");
 

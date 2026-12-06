@@ -18,9 +18,9 @@ export function WidgetLayout({ children, searchQuery, onSearchChange, onKeyDown 
 	};
 
 	return (
-		<div className="flex h-screen w-full flex-col overflow-hidden rounded-xl border border-border-strong bg-background-dark/95 text-[13px]">
-			<div className={`flex h-10 flex-none items-center gap-1 border-b border-border-dark px-2 ${pinned ? "" : "drag-region"}`}>
-				<label className="no-drag flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-text-muted focus-within:bg-elevated">
+		<div className="flex h-screen w-full flex-col overflow-hidden rounded-xl border border-white/5 bg-black/40 text-[13px] shadow-2xl backdrop-blur-2xl">
+			<div className={`flex h-10 flex-none items-center gap-1 border-b border-white/5 bg-white/5 px-2 ${pinned ? "" : "drag-region"}`}>
+				<label className="no-drag flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-text-muted focus-within:bg-white/10">
 					<Symbol name="search" size={14} />
 					<input
 						value={searchQuery}

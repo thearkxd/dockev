@@ -16,7 +16,7 @@ function WidgetRow({ project, active, onHover }: { project: Project; active: boo
 			aria-selected={active}
 			onMouseMove={onHover}
 			onClick={() => openProject(project)}
-			className={`group flex h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 ${active ? "bg-elevated" : "hover:bg-elevated/60"}`}
+			className={`group flex h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 ${active ? "bg-white/10" : "hover:bg-white/5"}`}
 		>
 			<span className="size-2 flex-none rounded-full" style={{ backgroundColor: project.color || categoryColor(project.category) || DEFAULT_PROJECT_COLOR }} />
 			<span className="min-w-0 flex-1">
