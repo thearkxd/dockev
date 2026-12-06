@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 import { TitleBar, TITLEBAR_HEIGHT } from "../components/layout/TitleBar";
 import { AddIDEModal } from "../components/modals/AddIDEModal";
@@ -10,6 +10,7 @@ import { Symbol } from "../components/ui/Symbol";
 import { ipcErrorMessage, useProjects } from "../state/ProjectsContext";
 import { useUpdater } from "../hooks/useUpdater";
 import type { Category } from "../types/Category";
+import type { LaunchAtLoginState } from "../types/window";
 import type { IDE, PackageManager, Settings } from "../types/Settings";
 import { modKey } from "../utils/pathUtils";
 import { settingsStorage } from "../utils/settingsStorage";
@@ -53,6 +54,32 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 		>
 			<span className={`absolute top-0.5 size-4 rounded-full transition-all ${checked ? "left-[18px] bg-on-primary" : "left-0.5 bg-text-secondary"}`} />
 		</button>
+	);
+}
+
+function LaunchAtLoginRow() {
+	const [state, setState] = useState<LaunchAtLoginState | null>(null);
+
+	useEffect(() => {
+		window.dockevWindow?.startup?.get().then(setState).catch(() => setState(null));
+	}, []);
+
+	if (!state?.supported) return null;
+
+	const toggle = (enabled: boolean) => {
+		setState({ ...state, enabled });
+		window.dockevWindow!.startup.set(enabled)
+			.then(setState)
+			.catch((error) => {
+				setState(state);
+				toast.error(ipcErrorMessage(error));
+			});
+	};
+
+	return (
+		<Row label="Launch at login" hint="Start Dockev in the tray when you sign in.">
+			<Switch label="Launch at login" checked={state.enabled} onChange={toggle} />
+		</Row>
 	);
 }
 
@@ -262,6 +289,7 @@ export function SettingsPage() {
 						<Row label="Detect tech stack" hint="Fill in technologies automatically when adding a project.">
 							<Switch label="Detect tech stack" checked={settings.autoTechStackDetection} onChange={(v) => update({ autoTechStackDetection: v })} />
 						</Row>
+						<LaunchAtLoginRow />
 					</Section>
 
 					<Section

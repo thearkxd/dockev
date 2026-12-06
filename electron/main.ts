@@ -29,6 +29,26 @@ let widgetWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 
+// ─── Launch at login ─────────────────────────────────────────────────────────
+
+// Login launches pass this flag so Dockev starts in the tray without a window.
+const HIDDEN_ARG = "--hidden";
+const loginItemArgs = [HIDDEN_ARG];
+// In dev the executable is the bare electron binary, so registering it would be wrong.
+const launchAtLoginSupported = !isDev && (process.platform === "win32" || process.platform === "darwin");
+const startHidden = process.argv.includes(HIDDEN_ARG) || (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin);
+
+function getLaunchAtLogin() {
+	if (!launchAtLoginSupported) return { supported: false, enabled: false };
+	return { supported: true, enabled: app.getLoginItemSettings({ args: loginItemArgs }).openAtLogin };
+}
+
+function setLaunchAtLogin(enabled: boolean) {
+	if (!launchAtLoginSupported) throw new Error("Launch at login is not available in this build");
+	app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: true, args: loginItemArgs });
+	return getLaunchAtLogin();
+}
+
 // ─── Window helpers ──────────────────────────────────────────────────────────
 
 function hardenWebContents(win: BrowserWindow) {
@@ -68,7 +88,7 @@ function showMainWindow() {
 	mainWindow.focus();
 }
 
-function createMainWindow() {
+function createMainWindow(show = true) {
 	mainWindow = new BrowserWindow({
 		width: 1280,
 		height: 820,
@@ -82,7 +102,7 @@ function createMainWindow() {
 	});
 	hardenWebContents(mainWindow);
 	loadRoute(mainWindow);
-	mainWindow.once("ready-to-show", () => mainWindow?.show());
+	if (show) mainWindow.once("ready-to-show", () => mainWindow?.show());
 
 	mainWindow.on("close", (event) => {
 		if (!isQuitting) {
@@ -295,6 +315,9 @@ function registerWindowIpc() {
 		return true;
 	});
 
+	handle("startup:get", () => getLaunchAtLogin());
+	handle("startup:set", (_e, enabled) => setLaunchAtLogin(enabled === true));
+
 	handle("widget:toggle", () => toggleWidget());
 	handle("widget:setPinned", (_e, pinned) => {
 		if (widgetWindow && !widgetWindow.isDestroyed()) {
@@ -340,7 +363,8 @@ if (!app.requestSingleInstanceLock()) {
 			}
 		});
 
-		createMainWindow();
+		// Started from login: stay in the tray until the user opens Dockev.
+		createMainWindow(!startHidden);
 		createTray();
 		// The widget is created lazily — only restore it at startup if it was open last time.
 		if (loadWidgetConfig().isVisible) createWidgetWindow(true);

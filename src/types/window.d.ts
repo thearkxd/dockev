@@ -89,6 +89,11 @@ export type UpdateState =
 	| { status: "not-available"; lastChecked: number }
 	| { status: "error"; message: string };
 
+export interface LaunchAtLoginState {
+	supported: boolean;
+	enabled: boolean;
+}
+
 type Unsubscribe = () => void;
 
 declare global {
@@ -99,6 +104,10 @@ declare global {
 			maximize: () => Promise<void>;
 			close: () => Promise<void>;
 			openExternal: (url: string) => Promise<void>;
+			startup: {
+				get: () => Promise<LaunchAtLoginState>;
+				set: (enabled: boolean) => Promise<LaunchAtLoginState>;
+			};
 			widget: {
 				toggle: () => Promise<void>;
 				resize: (width: number, height: number) => Promise<void>;

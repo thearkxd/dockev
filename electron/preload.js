@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld("dockevWindow", {
 	maximize: () => ipcRenderer.invoke("window:maximize"),
 	close: () => ipcRenderer.invoke("window:close"),
 	openExternal: (url) => ipcRenderer.invoke("window:openExternal", url),
+	startup: {
+		get: () => ipcRenderer.invoke("startup:get"),
+		set: (enabled) => ipcRenderer.invoke("startup:set", enabled)
+	},
 	widget: {
 		toggle: () => ipcRenderer.invoke("widget:toggle"),
 		resize: (width, height) => ipcRenderer.invoke("widget:resize", width, height),
