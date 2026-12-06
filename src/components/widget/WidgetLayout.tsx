@@ -1,92 +1,55 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
-import { Search, LayoutGrid, Pin } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Symbol } from "../ui/Symbol";
 
 interface WidgetLayoutProps {
-    children: ReactNode;
-    searchQuery: string;
-    onSearchChange: (query: string) => void;
-    onOpenDashboard: () => void;
+	children: ReactNode;
+	searchQuery: string;
+	onSearchChange: (query: string) => void;
+	onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
 
-export function WidgetLayout({
-    children,
-    searchQuery,
-    onSearchChange,
-    onOpenDashboard
-}: WidgetLayoutProps) {
-    const [isSearchActive, setIsSearchActive] = useState(false);
-    const [isPinned, setIsPinned] = useState(false);
+export function WidgetLayout({ children, searchQuery, onSearchChange, onKeyDown }: WidgetLayoutProps) {
+	const [pinned, setPinned] = useState(false);
 
-    const handlePinToggle = () => {
-        const newPinnedState = !isPinned;
-        setIsPinned(newPinnedState);
-        window.dockevWindow?.widget?.setPinned?.(newPinnedState);
-    };
+	const togglePin = () => {
+		const next = !pinned;
+		setPinned(next);
+		window.dockevWindow?.widget.setPinned(next);
+	};
 
-    return (
-        <div className="w-full h-screen bg-black/40 backdrop-blur-2xl border border-white/5 overflow-hidden flex flex-col rounded-xl shadow-2xl">
-            {/* Draggable Header */}
-            <div className={`h-10 bg-white/5 border-b border-white/5 flex items-center justify-between px-3 select-none ${isPinned ? "" : "drag-region"}`}>
-
-                {/* Left Side: Search or Title */}
-                <div className="flex items-center flex-1 mr-2 no-drag">
-                    {isSearchActive ? (
-                        <div className="flex items-center w-full bg-white/10 rounded-md px-2 py-1">
-                            <Search size={12} className="text-text-secondary mr-2" />
-                            <input
-                                autoFocus
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => onSearchChange(e.target.value)}
-                                onBlur={() => {
-                                    if (!searchQuery) setIsSearchActive(false);
-                                }}
-                                placeholder="Search..."
-                                className="bg-transparent border-none outline-none text-xs text-text-primary w-full placeholder:text-text-secondary"
-                            />
-                        </div>
-                    ) : (
-                        <div
-                            className="flex items-center gap-2 cursor-text hover:bg-white/5 px-2 py-1 rounded transition-colors w-full"
-                            onClick={() => setIsSearchActive(true)}
-                        >
-                            <Search size={12} className="text-text-secondary" />
-                            <span className="text-xs font-medium text-text-secondary">Search projects...</span>
-                        </div>
-                    )}
-                </div>
-
-                {/* Right Side: Controls */}
-                <div className="flex items-center gap-1 no-drag">
-                    <button
-                        onClick={onOpenDashboard}
-                        className="p-1.5 hover:bg-white/10 rounded-md transition-colors text-text-secondary hover:text-primary"
-                        title="Open Dashboard"
-                    >
-                        <LayoutGrid size={14} />
-                    </button>
-
-                    <button
-                        onClick={handlePinToggle}
-                        className={`p-1.5 rounded-md transition-colors ${isPinned
-                            ? "bg-white/10 text-primary"
-                            : "hover:bg-white/10 text-text-secondary hover:text-white"
-                            }`}
-                        title={isPinned ? "Unpin (Unlock Resize)" : "Pin (Lock Resize)"}
-                    >
-                        <Pin size={14} className={isPinned ? "fill-current" : ""} />
-                    </button>
-                    {isPinned && (
-                        <span className="text-[10px] text-text-secondary ml-1 bg-white/5 px-1.5 py-0.5 rounded">Locked</span>
-                    )}
-                </div>
-            </div>
-
-            {/* Content */}
-            <div className="flex-1 overflow-auto p-2 custom-scrollbar">
-                {children}
-            </div>
-        </div>
-    );
+	return (
+		<div className="flex h-screen w-full flex-col overflow-hidden rounded-xl border border-border-strong bg-background-dark/95 text-[13px]">
+			<div className={`flex h-10 flex-none items-center gap-1 border-b border-border-dark px-2 ${pinned ? "" : "drag-region"}`}>
+				<label className="no-drag flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-text-muted focus-within:bg-elevated">
+					<Symbol name="search" size={14} />
+					<input
+						value={searchQuery}
+						onChange={(e) => onSearchChange(e.target.value)}
+						onKeyDown={onKeyDown}
+						placeholder="Search projects…"
+						aria-label="Search projects"
+						className="w-full bg-transparent text-xs text-text-primary outline-none placeholder:text-text-muted"
+					/>
+				</label>
+				<div className="no-drag flex items-center gap-0.5">
+					<button aria-label="Open Dockev" title="Open Dockev" className="btn-icon size-7" onClick={() => window.dockevWindow?.widget.openDashboard()}>
+						<Symbol name="grid_view" size={15} />
+					</button>
+					<button
+						aria-label={pinned ? "Unpin" : "Pin on top"}
+						aria-pressed={pinned}
+						title={pinned ? "Unpin" : "Pin on top (locks position)"}
+						className={`btn-icon size-7 ${pinned ? "bg-elevated text-text-primary" : ""}`}
+						onClick={togglePin}
+					>
+						<Symbol name="keep" size={15} filled={pinned} />
+					</button>
+					<button aria-label="Hide widget" title="Hide (Alt+D)" className="btn-icon size-7" onClick={() => window.dockevWindow?.widget.toggle()}>
+						<Symbol name="close" size={15} />
+					</button>
+				</div>
+			</div>
+			<div className="custom-scrollbar flex-1 overflow-auto p-1.5">{children}</div>
+		</div>
+	);
 }

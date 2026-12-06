@@ -1,674 +1,330 @@
-import { LayoutGrid } from "lucide-react";
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
-import { Icon } from "@iconify/react";
-import { TitleBar } from "../components/layout/TitleBar";
-import { settingsStorage } from "../utils/settingsStorage";
-import type { Settings, IDE, Theme } from "../types/Settings";
-import type { Category } from "../types/Category";
+import { TitleBar, TITLEBAR_HEIGHT } from "../components/layout/TitleBar";
 import { AddIDEModal } from "../components/modals/AddIDEModal";
 import { CategoryModal } from "../components/modals/CategoryModal";
-import { getIDEIcon } from "../utils/ideUtils";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
+import { IdeIcon } from "../components/ui/IdeIcon";
+import { Select } from "../components/ui/FormControls";
+import { Symbol } from "../components/ui/Symbol";
+import { useProjects } from "../state/ProjectsContext";
+import type { Category } from "../types/Category";
+import type { IDE, PackageManager, Settings } from "../types/Settings";
+import { modKey } from "../utils/pathUtils";
+import { settingsStorage } from "../utils/settingsStorage";
+import { storage } from "../utils/storage";
+
+function Section({ title, description, action, children }: { title: string; description?: string; action?: ReactNode; children: ReactNode }) {
+	return (
+		<section className="flex flex-col gap-3">
+			<div className="flex items-end gap-3">
+				<div className="flex-1">
+					<h2 className="text-[15px] font-semibold">{title}</h2>
+					{description && <p className="mt-0.5 text-text-muted">{description}</p>}
+				</div>
+				{action}
+			</div>
+			<div className="card divide-y divide-hairline">{children}</div>
+		</section>
+	);
+}
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+	return (
+		<div className="flex items-center gap-6 px-4 py-3.5">
+			<div className="flex-1">
+				<div className="font-medium">{label}</div>
+				{hint && <div className="mt-0.5 text-xs text-text-muted">{hint}</div>}
+			</div>
+			<div className="w-56 flex-none">{children}</div>
+		</div>
+	);
+}
+
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+	return (
+		<button
+			role="switch"
+			aria-checked={checked}
+			aria-label={label}
+			onClick={() => onChange(!checked)}
+			className={`relative ml-auto block h-5 w-9 rounded-full transition-colors ${checked ? "bg-primary" : "bg-elevated-hover"}`}
+		>
+			<span className={`absolute top-0.5 size-4 rounded-full transition-all ${checked ? "left-[18px] bg-on-primary" : "left-0.5 bg-text-secondary"}`} />
+		</button>
+	);
+}
+
+const SHORTCUTS: Array<[string, string]> = [
+	[`${modKey} K`, "Command palette"],
+	["↵", "Open selected project"],
+	[`${modKey} ↵`, "Open in terminal"],
+	["⇧ ↵", "Project details"],
+	["1 – 9", "Open with nth IDE (detail page)"],
+	["Alt D", "Toggle desktop widget"]
+];
 
 export function SettingsPage() {
-	const navigate = useNavigate();
-	const [settings, setSettings] = useState<Settings>(
-		settingsStorage.getSettings()
-	);
-	const [isAddIDEModalOpen, setIsAddIDEModalOpen] = useState(false);
-	const [editingIDE, setEditingIDE] = useState<IDE | null>(null);
-	const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
-	const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+	const { projects, replaceProjects } = useProjects();
+	const [settings, setSettingsState] = useState<Settings>(() => settingsStorage.getSettings());
+	const [ideModal, setIdeModal] = useState<{ open: boolean; ide: IDE | null }>({ open: false, ide: null });
+	const [categoryModal, setCategoryModal] = useState<{ open: boolean; category: Category | null }>({ open: false, category: null });
+	const [detecting, setDetecting] = useState(false);
+	const fileRef = useRef<HTMLInputElement>(null);
 
-	useEffect(() => {
-		// Use setTimeout to avoid synchronous setState in effect
-		setTimeout(() => {
-			setSettings(settingsStorage.getSettings());
-		}, 0);
-	}, []);
-
-	const handleSave = () => {
-		settingsStorage.saveSettings(settings);
-		alert("Settings saved successfully!");
+	// Every change is saved immediately.
+	const update = (patch: Partial<Settings>) => {
+		const next = { ...settings, ...patch };
+		setSettingsState(next);
+		settingsStorage.saveSettings(next);
 	};
 
-	const handleDefaultIDEChange = (ideId: string) => {
-		setSettings({ ...settings, defaultIde: ideId });
-	};
+	const ides = settings.customIdes;
 
-	const handleAutoTechStackToggle = (enabled: boolean) => {
-		setSettings({ ...settings, autoTechStackDetection: enabled });
-	};
-
-	const handleThemeChange = (theme: Theme) => {
-		setSettings({ ...settings, theme });
-		// Apply theme to document
-		if (
-			theme === "dark" ||
-			(theme === "system" &&
-				window.matchMedia("(prefers-color-scheme: dark)").matches)
-		) {
-			document.documentElement.classList.add("dark");
-		} else {
-			document.documentElement.classList.remove("dark");
+	const detectIdes = async () => {
+		if (!window.dockevDetect) return;
+		setDetecting(true);
+		try {
+			const detected = await window.dockevDetect.installedIDEs();
+			const byId = new Map(ides.map((i) => [i.id, i]));
+			let added = 0;
+			for (const ide of detected) {
+				if (byId.has(ide.id)) {
+					// Refresh the resolved command (e.g. a full path found on disk).
+					byId.set(ide.id, { ...byId.get(ide.id)!, command: ide.command });
+				} else {
+					byId.set(ide.id, ide);
+					added++;
+				}
+			}
+			const customIdes = [...byId.values()];
+			update({ customIdes, defaultIde: customIdes.some((i) => i.id === settings.defaultIde) ? settings.defaultIde : (customIdes[0]?.id ?? settings.defaultIde) });
+			toast.success(detected.length === 0 ? "No IDEs found" : added ? `Added ${added} IDE${added === 1 ? "" : "s"}` : "IDEs are up to date");
+		} catch {
+			toast.error("IDE detection failed");
+		} finally {
+			setDetecting(false);
 		}
 	};
 
-	const handleAddIDE = (ide: IDE) => {
-		const newIDE: IDE = {
-			...ide,
-			id: Date.now().toString()
-		};
-		setSettings({
-			...settings,
-			customIdes: [...settings.customIdes, newIDE]
+	const saveIde = (ide: IDE) => {
+		const exists = ides.some((i) => i.id === ide.id);
+		update({ customIdes: exists ? ides.map((i) => (i.id === ide.id ? ide : i)) : [...ides, ide] });
+	};
+
+	const removeIde = async (ide: IDE) => {
+		const used = projects.filter((p) => p.defaultIde === ide.id).length;
+		const ok = await confirmDialog({
+			title: `Remove ${ide.name}?`,
+			message: used ? `${used} project${used === 1 ? "" : "s"} open with it; they'll fall back to the default IDE.` : "You can add it again any time.",
+			confirmLabel: "Remove",
+			danger: true
 		});
-		setIsAddIDEModalOpen(false);
+		if (!ok) return;
+		const customIdes = ides.filter((i) => i.id !== ide.id);
+		update({ customIdes, defaultIde: settings.defaultIde === ide.id ? (customIdes[0]?.id ?? "") : settings.defaultIde });
 	};
 
-	const handleEditIDE = (ideId: string) => {
-		const ide = settings.customIdes.find((i) => i.id === ideId);
-		if (ide) {
-			setEditingIDE(ide);
-			setIsAddIDEModalOpen(true);
+	const saveCategory = (category: Category) => {
+		const previous = settings.categories.find((c) => c.id === category.id);
+		const exists = !!previous;
+		update({ categories: exists ? settings.categories.map((c) => (c.id === category.id ? category : c)) : [...settings.categories, category] });
+		// Renaming a category keeps its projects in it.
+		if (previous && previous.name !== category.name) {
+			replaceProjects(projects.map((p) => (p.category === previous.name ? { ...p, category: category.name } : p)));
 		}
 	};
 
-	const handleUpdateIDE = (updatedIDE: IDE) => {
-		const updatedSettings = {
-			...settings,
-			customIdes: settings.customIdes.map((ide) =>
-				ide.id === updatedIDE.id ? updatedIDE : ide
-			)
-		};
-		setSettings(updatedSettings);
-		settingsStorage.saveSettings(updatedSettings);
-		setIsAddIDEModalOpen(false);
-		setEditingIDE(null);
+	const removeCategory = async (category: Category) => {
+		const used = projects.filter((p) => p.category === category.name).length;
+		const ok = await confirmDialog({
+			title: `Delete “${category.name}”?`,
+			message: used ? `${used} project${used === 1 ? "" : "s"} will become uncategorized.` : "This can't be undone.",
+			confirmLabel: "Delete",
+			danger: true
+		});
+		if (!ok) return;
+		update({ categories: settings.categories.filter((c) => c.id !== category.id) });
+		if (used) replaceProjects(projects.map((p) => (p.category === category.name ? { ...p, category: "" } : p)));
 	};
 
-	const handleDeleteIDE = (ideId: string) => {
-		if (confirm("Are you sure you want to delete this IDE?")) {
-			const updatedSettings = {
-				...settings,
-				customIdes: settings.customIdes.filter((ide) => ide.id !== ideId)
-			};
-			setSettings(updatedSettings);
-			settingsStorage.saveSettings(updatedSettings);
+	const exportData = () => {
+		const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), projects, settings }, null, 2)], { type: "application/json" });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = `dockev-backup-${new Date().toISOString().slice(0, 10)}.json`;
+		a.click();
+		URL.revokeObjectURL(url);
+	};
+
+	const importData = async (file: File) => {
+		try {
+			const text = await file.text();
+			const raw = JSON.parse(text);
+			// Accept both the full backup format and a bare project list.
+			const imported = storage.parseProjects(JSON.stringify(Array.isArray(raw) ? raw : raw?.projects));
+			const ok = await confirmDialog({
+				title: `Import ${imported.length} project${imported.length === 1 ? "" : "s"}?`,
+				message: "Projects with the same folder are updated, new ones are added. Nothing is deleted.",
+				confirmLabel: "Import"
+			});
+			if (!ok) return;
+			const byPath = new Map(projects.map((p) => [p.path.toLowerCase(), p]));
+			for (const p of imported) byPath.set(p.path.toLowerCase(), { ...byPath.get(p.path.toLowerCase()), ...p });
+			replaceProjects([...byPath.values()]);
+			if (!Array.isArray(raw) && raw?.settings) {
+				const merged = { ...settingsStorage.getSettings(), ...raw.settings };
+				settingsStorage.saveSettings(merged);
+				setSettingsState(settingsStorage.getSettings());
+			}
+			toast.success("Import complete");
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Import failed");
 		}
 	};
-
-	const handleAddCategory = (category: Category) => {
-		const updatedSettings = {
-			...settings,
-			categories: [...settings.categories, category]
-		};
-		setSettings(updatedSettings);
-		settingsStorage.saveSettings(updatedSettings);
-		setIsCategoryModalOpen(false);
-		setEditingCategory(null);
-	};
-
-	const handleEditCategory = (categoryId: string) => {
-		const category = settings.categories.find((c) => c.id === categoryId);
-		if (category) {
-			setEditingCategory(category);
-			setIsCategoryModalOpen(true);
-		}
-	};
-
-	const handleUpdateCategory = (updatedCategory: Category) => {
-		const updatedSettings = {
-			...settings,
-			categories: settings.categories.map((cat) =>
-				cat.id === updatedCategory.id ? updatedCategory : cat
-			)
-		};
-		setSettings(updatedSettings);
-		settingsStorage.saveSettings(updatedSettings);
-		setIsCategoryModalOpen(false);
-		setEditingCategory(null);
-	};
-
-	const handleDeleteCategory = async (categoryId: string) => {
-		// Check if category is used by any projects
-		const { storage } = await import("../utils/storage");
-		const projects = storage.getProjects();
-		const category = settings.categories.find((c) => c.id === categoryId);
-		const isUsed = projects.some(
-			(p: { category: string }) => p.category === category?.name
-		);
-
-		if (isUsed) {
-			toast.error(
-				`Cannot delete "${category?.name}" because it's used by one or more projects.`
-			);
-			return;
-		}
-
-		if (confirm(`Are you sure you want to delete "${category?.name}"?`)) {
-			const updatedSettings = {
-				...settings,
-				categories: settings.categories.filter((c) => c.id !== categoryId)
-			};
-			setSettings(updatedSettings);
-			settingsStorage.saveSettings(updatedSettings);
-			toast.success(`Category "${category?.name}" deleted!`);
-		}
-	};
-
-	const handleResetCategories = () => {
-		if (
-			confirm(
-				"Are you sure you want to reset categories to defaults? This will remove all custom categories."
-			)
-		) {
-			const defaultCategories = settingsStorage.getDefaultCategories();
-			const updatedSettings = {
-				...settings,
-				categories: defaultCategories
-			};
-			setSettings(updatedSettings);
-			settingsStorage.saveSettings(updatedSettings);
-			toast.success("Categories reset to defaults!");
-		}
-	};
-
-	const allIDEs = settingsStorage.getAllIDEs();
 
 	return (
 		<>
-			<TitleBar
-				breadcrumb={{
-					label: "Projects",
-					onClick: () => navigate("/")
-				}}
-				projectName="Settings"
-				showSearch={false}
-				showActions={false}
-			/>
-			<div className="h-screen pt-[49px] overflow-y-auto">
-				<main className="flex-1 flex justify-center py-10 px-4 sm:px-6 lg:px-8 min-h-screen">
-					<div className="w-full max-w-[720px] flex flex-col gap-10">
-						<div className="flex flex-col gap-3 pb-4 border-b border-border-dark/50">
-							<h1 className="text-white tracking-tight text-3xl font-bold">
-								Settings
-							</h1>
-							<p className="text-text-secondary text-base font-normal max-w-lg">
-								Customize your workspace environment, interface appearance, and
-								project organization preferences.
-							</p>
-						</div>
+			<TitleBar crumbs={[{ label: "Projects", to: "/" }, { label: "Settings" }]} />
+			<div className="h-screen overflow-y-auto" style={{ paddingTop: TITLEBAR_HEIGHT }}>
+				<main className="mx-auto flex max-w-[760px] flex-col gap-10 px-10 pb-16 pt-10">
+					<div>
+						<h1 className="text-[26px] font-semibold tracking-[-0.02em]">Settings</h1>
+						<p className="mt-1 text-text-muted">Changes are saved automatically.</p>
+					</div>
 
-						{/* Desktop Widget */}
-						<section className="flex flex-col gap-5">
-							<div className="flex items-center justify-between">
-								<h3 className="text-white text-lg font-semibold tracking-tight flex items-center gap-2">
-									<LayoutGrid className="text-primary" size={20} />
-									Desktop Widget
-								</h3>
-							</div>
-							<div className="bg-surface-dark/40 rounded-2xl border border-border-dark p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-								<div className="flex flex-col gap-1.5">
-									<span className="text-white text-base font-medium">
-										Quick Access Widget
-									</span>
-									<p className="text-text-secondary text-sm">
-										Enable the quick access widget to easily manage your projects from your desktop.
-									</p>
-								</div>
-								<button
-									onClick={() => {
-										if (window.dockevWindow?.widget?.toggle) {
-											window.dockevWindow.widget.toggle();
-										}
-									}}
-									className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary-hover text-white rounded-md transition-colors text-sm font-medium"
-								>
-									<LayoutGrid size={16} />
-									Open Widget
+					<Section title="General">
+						<Row label="Default IDE" hint="Used when a project has no IDE of its own.">
+							<Select value={settings.defaultIde} onChange={(v) => update({ defaultIde: v })} options={ides.length ? ides.map((i) => ({ value: i.id, label: i.name })) : [{ value: "", label: "No IDEs configured" }]} />
+						</Row>
+						<Row label="Package manager" hint="Fallback when a project has no lockfile.">
+							<Select
+								value={settings.defaultPackageManager ?? "npm"}
+								onChange={(v) => update({ defaultPackageManager: v as PackageManager })}
+								options={(["npm", "pnpm", "yarn", "bun"] as const).map((m) => ({ value: m, label: m }))}
+							/>
+						</Row>
+						<Row label="Detect tech stack" hint="Fill in technologies automatically when adding a project.">
+							<Switch label="Detect tech stack" checked={settings.autoTechStackDetection} onChange={(v) => update({ autoTechStackDetection: v })} />
+						</Row>
+					</Section>
+
+					<Section
+						title="IDEs"
+						description="Editors Dockev can open projects with."
+						action={
+							<div className="flex gap-2">
+								<button className="btn-ghost" onClick={detectIdes} disabled={detecting}>
+									{detecting ? "Detecting…" : "Detect"}
+								</button>
+								<button className="btn-secondary" onClick={() => setIdeModal({ open: true, ide: null })}>
+									<Symbol name="add" size={16} />
+									Add IDE
 								</button>
 							</div>
-						</section>
-
-						{/* Environment Section */}
-						<section className="flex flex-col gap-5">
-							<div className="flex items-center justify-between">
-								<h3 className="text-white text-lg font-semibold tracking-tight flex items-center gap-2">
-									<span className="material-symbols-outlined text-primary">
-										computer
-									</span>
-									Environment
-								</h3>
-							</div>
-							<div className="bg-surface-dark/40 rounded-2xl border border-border-dark p-1">
-								<div className="p-5 border-b border-border-dark/50 last:border-none flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-									<div className="flex flex-col gap-1.5">
-										<span className="text-white text-base font-medium">
-											Default IDE
-										</span>
-										<p className="text-text-secondary text-sm">
-											Select the editor to launch when opening projects.
-										</p>
-									</div>
-									<div className="relative min-w-[200px]">
-										<select
-											value={settings.defaultIde}
-											onChange={(e) => handleDefaultIDEChange(e.target.value)}
-											className="w-full appearance-none rounded-lg bg-background-dark text-white border border-border-dark focus:border-primary focus:ring-1 focus:ring-primary h-10 pl-3 pr-10 text-sm font-medium transition-all cursor-pointer hover:border-gray-500"
-										>
-											{allIDEs.length === 0 ? (
-												<option value="">No IDEs available</option>
-											) : (
-												allIDEs.map((ide) => (
-													<option key={ide.id} value={ide.id}>
-														{ide.name}
-													</option>
-												))
-											)}
-										</select>
-										<div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-text-secondary">
-											<span className="material-symbols-outlined text-lg">
-												unfold_more
-											</span>
-										</div>
-									</div>
-								</div>
-								<div className="p-5 border-b border-border-dark/50 last:border-none flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-									<div className="flex flex-col gap-1.5">
-										<span className="text-white text-base font-medium">
-											Default Package Manager
-										</span>
-										<p className="text-text-secondary text-sm">
-											Select the default package manager for running dev
-											servers.
-										</p>
-									</div>
-									<div className="relative min-w-[200px]">
-										<select
-											value={settings.defaultPackageManager || "npm"}
-											onChange={(e) =>
-												setSettings({
-													...settings,
-													defaultPackageManager: e.target.value as
-														| "npm"
-														| "yarn"
-														| "pnpm"
-												})
-											}
-											className="w-full appearance-none rounded-lg bg-background-dark text-white border border-border-dark focus:border-primary focus:ring-1 focus:ring-primary h-10 pl-3 pr-10 text-sm font-medium transition-all cursor-pointer hover:border-gray-500"
-										>
-											<option value="npm">npm</option>
-											<option value="yarn">yarn</option>
-											<option value="pnpm">pnpm</option>
-										</select>
-										<div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-text-secondary">
-											<span className="material-symbols-outlined text-lg">
-												unfold_more
-											</span>
-										</div>
-									</div>
-								</div>
-								<div className="flex items-center justify-between gap-4 p-5 last:border-none">
-									<div className="flex flex-col gap-1.5">
-										<p className="text-white text-base font-medium">
-											Auto tech-stack detection
-										</p>
-										<p className="text-text-secondary text-sm">
-											Automatically identify frameworks and languages in new
-											projects.
-										</p>
-									</div>
-									<div className="shrink-0">
-										<label className="relative flex h-7 w-12 cursor-pointer items-center rounded-full border border-transparent bg-surface-darker transition-colors duration-200 ease-in-out has-[:checked]:bg-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background-dark">
-											<input
-												type="checkbox"
-												checked={settings.autoTechStackDetection}
-												onChange={(e) =>
-													handleAutoTechStackToggle(e.target.checked)
-												}
-												className="peer sr-only"
-											/>
-											<span
-												aria-hidden="true"
-												className={`pointer-events-none inline-block h-5 w-5 translate-x-1 rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${settings.autoTechStackDetection
-													? "translate-x-6"
-													: "translate-x-1"
-													}`}
-											></span>
-										</label>
-									</div>
-								</div>
-							</div>
-						</section>
-
-						{/* IDEs Section */}
-						<section className="flex flex-col gap-5">
-							<div className="flex items-center justify-between">
-								<h3 className="text-white text-lg font-semibold tracking-tight flex items-center gap-2">
-									<span className="material-symbols-outlined text-primary">
-										code
-									</span>
-									IDEs
-								</h3>
-								<div className="flex items-center gap-2">
-									<button
-										onClick={async () => {
-											if (window.dockevDetect?.installedIDEs) {
-												try {
-													const detectedIDEs =
-														await window.dockevDetect.installedIDEs();
-													if (detectedIDEs.length > 0) {
-														// Get all existing IDE IDs
-														const existingIds = new Set(
-															allIDEs.map((ide) => ide.id)
-														);
-														// Filter out already existing ones
-														const newIDEs = detectedIDEs.filter(
-															(ide) => !existingIds.has(ide.id)
-														);
-														if (newIDEs.length > 0) {
-															newIDEs.forEach((ide) => {
-																settingsStorage.addCustomIDE({
-																	id: ide.id,
-																	name: ide.name,
-																	command: ide.command
-																});
-															});
-															setSettings(settingsStorage.getSettings());
-															toast.success(
-																`Detected ${newIDEs.length} new IDE${newIDEs.length > 1 ? "s" : ""
-																}!`
-															);
-														} else {
-															toast.success("All IDEs are already added.");
-														}
-													} else {
-														toast.error("No IDEs detected on your system.");
-													}
-												} catch (error) {
-													console.error("Error detecting IDEs:", error);
-													toast.error("Failed to detect IDEs.");
-												}
-											}
-										}}
-										className="text-text-secondary text-sm font-medium hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-dark transition-colors"
-									>
-										<span className="material-symbols-outlined text-lg">
-											search
-										</span>
-										Detect IDEs
-									</button>
-									<button
-										onClick={() => {
-											setEditingIDE(null);
-											setIsAddIDEModalOpen(true);
-										}}
-										className="text-primary text-sm font-semibold hover:text-primary-hover flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-primary/10 transition-colors"
-									>
-										<span className="material-symbols-outlined text-lg">
-											add
-										</span>
-										New IDE
-									</button>
-								</div>
-							</div>
-							<div className="bg-surface-dark/40 rounded-2xl border border-border-dark overflow-hidden flex flex-col">
-								{allIDEs.length === 0 ? (
-									<div className="p-8 text-center text-text-secondary text-sm">
-										No IDEs added yet. Click "Detect IDEs" or "New IDE" to add
-										one.
-									</div>
-								) : (
-									allIDEs.map((ide) => (
-										<div
-											key={ide.id}
-											className="group flex items-center justify-between p-4 border-b border-border-dark/50 last:border-none hover:bg-surface-dark transition-all"
-										>
-											<div className="flex items-center gap-4">
-												<div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary group-hover:bg-primary/20 transition-colors">
-													<Icon
-														icon={getIDEIcon(ide.id)}
-														width="24"
-														height="24"
-													/>
-												</div>
-												<div className="flex flex-col">
-													<span className="text-white text-sm font-semibold">
-														{ide.name}
-													</span>
-													<span className="text-text-secondary text-xs">
-														Command: {ide.command}
-													</span>
-												</div>
-											</div>
-											<div className="flex items-center gap-1">
-												{settings.defaultIde === ide.id && (
-													<span className="text-xs px-2 py-1 rounded bg-primary/10 text-primary border border-primary/20">
-														Default
-													</span>
-												)}
-												{settings.customIdes.some((c) => c.id === ide.id) && (
-													<>
-														<button
-															onClick={() => handleEditIDE(ide.id)}
-															className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary opacity-0 hover:bg-surface-darker hover:text-white group-hover:opacity-100 transition-all"
-															title="Edit"
-														>
-															<span className="material-symbols-outlined text-[18px]">
-																edit
-															</span>
-														</button>
-														<button
-															onClick={() => handleDeleteIDE(ide.id)}
-															className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary opacity-0 hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100 transition-all"
-															title="Delete"
-														>
-															<span className="material-symbols-outlined text-[18px]">
-																delete
-															</span>
-														</button>
-													</>
-												)}
-											</div>
-										</div>
-									))
-								)}
-							</div>
-						</section>
-
-						{/* Categories Section */}
-						<section className="flex flex-col gap-5">
-							<div className="flex items-center justify-between">
-								<h3 className="text-white text-lg font-semibold tracking-tight flex items-center gap-2">
-									<span className="material-symbols-outlined text-primary">
-										category
-									</span>
-									Categories
-								</h3>
-								<div className="flex items-center gap-2">
-									<button
-										onClick={handleResetCategories}
-										className="text-text-secondary text-sm font-medium hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-dark transition-colors"
-										title="Reset to defaults"
-									>
-										<span className="material-symbols-outlined text-lg">
-											refresh
-										</span>
-										Reset
-									</button>
-									<button
-										onClick={() => {
-											setEditingCategory(null);
-											setIsCategoryModalOpen(true);
-										}}
-										className="text-primary text-sm font-semibold hover:text-primary-hover flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-primary/10 transition-colors"
-									>
-										<span className="material-symbols-outlined text-lg">
-											add
-										</span>
-										New Category
-									</button>
-								</div>
-							</div>
-							<div className="bg-surface-dark/40 rounded-2xl border border-border-dark overflow-hidden flex flex-col">
-								{settings.categories.map((category) => (
-									<div
-										key={category.id}
-										className="group flex items-center justify-between p-4 border-b border-border-dark/50 last:border-none hover:bg-surface-dark transition-all"
-									>
-										<div className="flex items-center gap-4">
-											<div
-												className="flex h-10 w-10 items-center justify-center rounded-lg transition-colors"
-												style={{
-													backgroundColor: `${category.color}20`,
-													color: category.color
-												}}
-											>
-												<span className="material-symbols-outlined text-xl">
-													{category.icon}
-												</span>
-											</div>
-											<div className="flex flex-col">
-												<span className="text-white text-sm font-semibold">
-													{category.name}
-												</span>
-												<div className="flex items-center gap-2 mt-1">
-													<div
-														className="w-3 h-3 rounded-full border border-border-dark"
-														style={{ backgroundColor: category.color }}
-													/>
-													<span className="text-text-secondary text-xs font-mono">
-														{category.color}
-													</span>
-												</div>
-											</div>
-										</div>
-										<div className="flex items-center gap-1">
-											<button
-												onClick={() => handleEditCategory(category.id)}
-												className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary opacity-0 hover:bg-surface-darker hover:text-white group-hover:opacity-100 transition-all"
-												title="Edit"
-											>
-												<span className="material-symbols-outlined text-[18px]">
-													edit
-												</span>
-											</button>
-											<button
-												onClick={() => handleDeleteCategory(category.id)}
-												className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary opacity-0 hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100 transition-all"
-												title="Delete"
-											>
-												<span className="material-symbols-outlined text-[18px]">
-													delete
-												</span>
-											</button>
-										</div>
-									</div>
-								))}
-							</div>
-						</section>
-
-						{/* Appearance Section */}
-						<section className="flex flex-col gap-5">
-							<h3 className="text-white text-lg font-semibold tracking-tight flex items-center gap-2">
-								<span className="material-symbols-outlined text-primary">
-									palette
+						}
+					>
+						{ides.length === 0 && <p className="px-4 py-6 text-center text-text-muted">No IDEs yet — use Detect or add one manually.</p>}
+						{ides.map((ide) => (
+							<div key={ide.id} className="group flex items-center gap-3 px-4 py-2.5">
+								<span className="flex size-7 items-center justify-center rounded-md bg-elevated">
+									<IdeIcon id={ide.id} name={ide.name} size={15} />
 								</span>
-								Appearance
-							</h3>
-							<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-								{(["dark", "light", "system"] as Theme[]).map((theme) => (
-									<label key={theme} className="relative cursor-pointer group">
-										<input
-											type="radio"
-											name="theme"
-											value={theme}
-											checked={settings.theme === theme}
-											onChange={() => handleThemeChange(theme)}
-											className="peer sr-only"
-										/>
-										<div className="flex flex-col items-center gap-3 p-4 rounded-xl border border-border-dark bg-surface-dark/40 hover:bg-surface-dark transition-all peer-checked:border-primary peer-checked:ring-1 peer-checked:ring-primary peer-checked:bg-primary/5 h-full">
-											<div className="w-full aspect-video rounded-lg bg-surface-darker border border-border-dark flex items-center justify-center mb-1 overflow-hidden relative">
-												{theme === "dark" && (
-													<>
-														<div className="absolute inset-0 bg-gradient-to-br from-slate-900 to-slate-800"></div>
-														<div className="absolute left-2 top-2 right-2 h-2 bg-slate-700 rounded-full w-1/2"></div>
-														<div className="absolute left-2 top-6 bottom-2 w-8 bg-slate-700/50 rounded-sm"></div>
-														<div className="absolute left-12 top-6 right-2 bottom-2 bg-slate-800 rounded-sm border border-slate-700"></div>
-													</>
-												)}
-												{theme === "light" && (
-													<>
-														<div className="absolute inset-0 bg-white"></div>
-														<div className="absolute left-2 top-2 right-2 h-2 bg-gray-200 rounded-full w-1/2"></div>
-														<div className="absolute left-2 top-6 bottom-2 w-8 bg-gray-100 rounded-sm"></div>
-														<div className="absolute left-12 top-6 right-2 bottom-2 bg-white rounded-sm border border-gray-200 shadow-sm"></div>
-													</>
-												)}
-												{theme === "system" && (
-													<>
-														<div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-br from-slate-900 to-slate-800 border-r border-border-dark"></div>
-														<div className="absolute inset-y-0 right-0 w-1/2 bg-white"></div>
-														<div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 p-1 bg-primary rounded-full text-white shadow-lg z-10">
-															<span className="material-symbols-outlined text-sm">
-																auto_mode
-															</span>
-														</div>
-													</>
-												)}
-											</div>
-											<span className="text-white text-sm font-medium peer-checked:text-primary capitalize">
-												{theme}
-											</span>
-										</div>
-										<div className="absolute top-3 right-3 opacity-0 peer-checked:opacity-100 text-primary transition-opacity bg-background-dark rounded-full">
-											<span className="material-symbols-outlined text-xl filled">
-												check_circle
-											</span>
-										</div>
-									</label>
-								))}
+								<div className="min-w-0 flex-1">
+									<div className="font-medium">
+										{ide.name}
+										{ide.id === settings.defaultIde && <span className="ml-2 text-2xs font-normal text-text-muted">default</span>}
+									</div>
+									<div className="truncate font-mono text-2xs text-text-muted">{ide.command}</div>
+								</div>
+								<div className="flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+									<button aria-label={`Edit ${ide.name}`} className="btn-icon size-7" onClick={() => setIdeModal({ open: true, ide })}>
+										<Symbol name="edit" size={15} />
+									</button>
+									<button aria-label={`Remove ${ide.name}`} className="btn-icon size-7 hover:text-danger" onClick={() => removeIde(ide)}>
+										<Symbol name="delete" size={15} />
+									</button>
+								</div>
 							</div>
-						</section>
+						))}
+					</Section>
 
-						{/* Save Button */}
-						<div className="flex justify-end pt-4 pb-20 gap-3">
-							<button
-								onClick={() => navigate("/")}
-								className="px-6 py-2.5 rounded-lg text-text-secondary text-sm font-medium hover:text-white hover:bg-surface-dark transition-colors"
-							>
-								Cancel
+					<Section
+						title="Categories"
+						action={
+							<button className="btn-secondary" onClick={() => setCategoryModal({ open: true, category: null })}>
+								<Symbol name="add" size={16} />
+								New category
 							</button>
-							<button
-								onClick={handleSave}
-								className="flex items-center justify-center rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 hover:bg-primary-hover hover:shadow-blue-500/30 transition-all focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-background-dark"
-							>
-								Save Preferences
+						}
+					>
+						{settings.categories.length === 0 && <p className="px-4 py-6 text-center text-text-muted">No categories.</p>}
+						{settings.categories.map((category) => {
+							const count = projects.filter((p) => p.category === category.name).length;
+							return (
+								<div key={category.id} className="group flex items-center gap-3 px-4 py-2.5">
+									<span className="size-2 rounded-full" style={{ backgroundColor: category.color }} />
+									<Symbol name={category.icon} size={16} className="text-text-secondary" />
+									<span className="flex-1 font-medium">{category.name}</span>
+									<span className="text-xs text-text-muted">{count}</span>
+									<div className="flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+										<button aria-label={`Edit ${category.name}`} className="btn-icon size-7" onClick={() => setCategoryModal({ open: true, category })}>
+											<Symbol name="edit" size={15} />
+										</button>
+										<button aria-label={`Delete ${category.name}`} className="btn-icon size-7 hover:text-danger" onClick={() => removeCategory(category)}>
+											<Symbol name="delete" size={15} />
+										</button>
+									</div>
+								</div>
+							);
+						})}
+					</Section>
+
+					<Section title="Data" description="Projects and settings are stored locally on this computer.">
+						<Row label="Back up" hint={`${projects.length} project${projects.length === 1 ? "" : "s"} and your settings as JSON.`}>
+							<button className="btn-secondary ml-auto" onClick={exportData}>
+								<Symbol name="download" size={16} />
+								Export
 							</button>
-						</div>
-					</div>
+						</Row>
+						<Row label="Restore" hint="Merge a backup into your library. Nothing is deleted.">
+							<button className="btn-secondary ml-auto" onClick={() => fileRef.current?.click()}>
+								<Symbol name="upload" size={16} />
+								Import…
+							</button>
+							<input
+								ref={fileRef}
+								type="file"
+								accept="application/json,.json"
+								hidden
+								onChange={(e) => {
+									const file = e.target.files?.[0];
+									e.target.value = "";
+									if (file) importData(file);
+								}}
+							/>
+						</Row>
+					</Section>
+
+					<Section title="Keyboard shortcuts">
+						{SHORTCUTS.map(([keys, label]) => (
+							<div key={label} className="flex items-center px-4 py-2.5">
+								<span className="flex-1 text-text-secondary">{label}</span>
+								<kbd className="kbd">{keys}</kbd>
+							</div>
+						))}
+					</Section>
 				</main>
 			</div>
-			<AddIDEModal
-				isOpen={isAddIDEModalOpen}
-				onClose={() => {
-					setIsAddIDEModalOpen(false);
-					setEditingIDE(null);
-				}}
-				onSave={editingIDE ? handleUpdateIDE : handleAddIDE}
-				editingIDE={editingIDE}
-			/>
+
+			<AddIDEModal isOpen={ideModal.open} editingIDE={ideModal.ide} onClose={() => setIdeModal({ open: false, ide: null })} onSave={saveIde} />
 			<CategoryModal
-				isOpen={isCategoryModalOpen}
-				category={editingCategory}
-				onClose={() => {
-					setIsCategoryModalOpen(false);
-					setEditingCategory(null);
-				}}
-				onSave={editingCategory ? handleUpdateCategory : handleAddCategory}
+				isOpen={categoryModal.open}
+				category={categoryModal.category}
 				existingCategories={settings.categories}
+				onClose={() => setCategoryModal({ open: false, category: null })}
+				onSave={saveCategory}
 			/>
 		</>
 	);

@@ -1,26 +1,39 @@
-/**
- * Get the icon identifier for an IDE based on its ID
- * @param ideId The ID of the IDE (e.g., "vscode", "cursor", "webstorm")
- * @returns The icon identifier string for use with Icon component
- */
-export function getIDEIcon(ideId: string): string {
-	if (ideId === "vscode") return "octicon:vscode-32";
-	if (ideId === "cursor") return "material-icon-theme:cursor";
-	if (ideId === "webstorm") return "simple-icons:webstorm";
-	if (ideId === "idea") return "simple-icons:intellijidea";
+import type { IDE } from "../types/Settings";
+import { settingsStorage } from "./settingsStorage";
 
-	if (ideId === "pycharm") return "simple-icons:pycharm";
-	if (ideId === "phpstorm") return "simple-icons:phpstorm";
-	if (ideId === "rider") return "simple-icons:rider";
-	if (ideId === "goland") return "simple-icons:goland";
-	if (ideId === "clion") return "simple-icons:clion";
-	if (ideId === "rubymine") return "simple-icons:rubymine";
-	if (ideId === "android-studio") return "mdi:android-studio";
-	if (ideId === "sublime") return "simple-icons:sublimetext";
-	if (ideId === "atom") return "simple-icons:atom";
-	if (ideId === "nvim") return "simple-icons:neovim";
-	if (ideId === "vim") return "simple-icons:vim";
-	return "material-symbols:code";
+const IDE_ICONS: Record<string, string> = {
+	vscode: "octicon:vscode-32",
+	cursor: "material-icon-theme:cursor",
+	webstorm: "simple-icons:webstorm",
+	idea: "simple-icons:intellijidea",
+	pycharm: "simple-icons:pycharm",
+	phpstorm: "simple-icons:phpstorm",
+	rider: "simple-icons:rider",
+	goland: "simple-icons:goland",
+	clion: "simple-icons:clion",
+	rubymine: "simple-icons:rubymine",
+	"android-studio": "mdi:android-studio",
+	sublime: "simple-icons:sublimetext",
+	atom: "simple-icons:atom",
+	nvim: "simple-icons:neovim",
+	vim: "simple-icons:vim",
+	zed: "simple-icons:zedindustries",
+	windsurf: "simple-icons:windsurf"
+};
+
+/** Iconify icon name for an IDE id, or null when there is no brand icon (use initials instead). */
+export function getIDEIcon(ideId: string): string | null {
+	return IDE_ICONS[ideId] ?? null;
 }
 
-// ide.id === "cursor" ? "material-icon-theme:cursor" : ide.id === "webstorm" ? "simple-icons:webstorm" : "octicon:vscode-32"
+/** Looks an IDE up in settings. Unknown ids fall back to the id itself as command. */
+export function resolveIde(ideId: string | undefined): IDE {
+	const ides = settingsStorage.getAllIDEs();
+	const id = ideId || settingsStorage.getSettings().defaultIde || ides[0]?.id || "vscode";
+	return ides.find((ide) => ide.id === id) ?? { id, name: id, command: id };
+}
+
+export function ideInitials(name: string): string {
+	const words = name.replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/\s+/);
+	return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
+}

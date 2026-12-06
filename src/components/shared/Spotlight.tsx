@@ -1,313 +1,186 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Project } from "../../types/Project";
+import { useProjects } from "../../state/ProjectsContext";
+import { displayPath, modKey } from "../../utils/pathUtils";
+import { formatTimeAgo } from "../../utils/time";
+import { categoryColor } from "../project/ProjectCard";
+import { DEFAULT_PROJECT_COLOR } from "../../utils/colorUtils";
+import { Symbol } from "../ui/Symbol";
+import { useNow } from "../../hooks/useNow";
 
 interface SpotlightProps {
-  isOpen: boolean;
-  onClose: () => void;
-  projects: Project[];
+	isOpen: boolean;
+	onClose: () => void;
 }
 
-export function Spotlight({ isOpen, onClose, projects }: SpotlightProps) {
-  const [query, setQuery] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const navigate = useNavigate();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef<HTMLDivElement>(null);
+type Item = { kind: "project"; project: Project; score: number } | { kind: "command"; id: string; label: string; icon: string; run: () => void };
 
-  // Filter projects based on query
-  const filteredProjects = projects.filter((project) => {
-    if (!query.trim()) return false;
-    const searchTerm = query.toLowerCase();
-
-    // Basic project fields
-    const matchesBasic =
-      project.name.toLowerCase().includes(searchTerm) ||
-      project.path.toLowerCase().includes(searchTerm) ||
-      project.category.toLowerCase().includes(searchTerm) ||
-      project.tags.some((tag) => tag.toLowerCase().includes(searchTerm));
-
-    // Module search
-    const matchesModules = project.modules?.some((module) => {
-      return (
-        module.name.toLowerCase().includes(searchTerm) ||
-        module.path.toLowerCase().includes(searchTerm) ||
-        module.techStack.some((tech) => tech.toLowerCase().includes(searchTerm))
-      );
-    });
-
-    // Technology stack search (from modules)
-    const allTechStack = project.modules?.flatMap((module) => module.techStack) || [];
-    const matchesTechStack = allTechStack.some((tech) =>
-      tech.toLowerCase().includes(searchTerm)
-    );
-
-    // Project details search (description, author, etc.)
-    // Note: projectDetails are loaded dynamically, so we can't search them here
-    // But we can search tags which might include tech stack info
-
-    return matchesBasic || matchesModules || matchesTechStack;
-  });
-
-  // Focus input when modal opens
-  useEffect(() => {
-    if (isOpen && inputRef.current) {
-      inputRef.current.focus();
-      setQuery("");
-      setSelectedIndex(0);
-    }
-  }, [isOpen]);
-
-  const handleSelectProject = (project: Project) => {
-    navigate(`/project/${project.id}`);
-    onClose();
-  };
-
-  // Handle keyboard navigation
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-      } else if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelectedIndex((prev) =>
-          prev < filteredProjects.length - 1 ? prev + 1 : prev
-        );
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelectedIndex((prev) => (prev > 0 ? prev - 1 : 0));
-      } else if (e.key === "Enter" && filteredProjects[selectedIndex]) {
-        e.preventDefault();
-        handleSelectProject(filteredProjects[selectedIndex]);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, filteredProjects, selectedIndex, onClose]);
-
-  // Scroll selected item into view
-  useEffect(() => {
-    if (resultsRef.current) {
-      const selectedElement = resultsRef.current.children[selectedIndex] as HTMLElement;
-      if (selectedElement) {
-        selectedElement.scrollIntoView({
-          block: "nearest",
-          behavior: "smooth",
-        });
-      }
-    }
-  }, [selectedIndex]);
-
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-[9999] pointer-events-none">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-200 pointer-events-auto"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Spotlight Modal */}
-      <div className="absolute inset-0 flex items-center justify-center px-4 pointer-events-none">
-        <div
-          className="w-full max-w-2xl bg-surface-dark rounded-2xl border border-border-dark shadow-2xl pointer-events-auto overflow-hidden transform transition-all duration-200"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Search Input */}
-          <div className="flex items-center gap-3 px-6 py-4 border-b border-border-dark">
-            <span className="material-symbols-outlined text-text-secondary text-[24px]">
-              search
-            </span>
-            <input
-              ref={inputRef}
-              type="text"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setSelectedIndex(0);
-              }}
-              placeholder="Search projects..."
-              className="flex-1 bg-transparent text-white text-lg placeholder-text-secondary/60 outline-none"
-            />
-            {query && (
-              <button
-                onClick={() => setQuery("")}
-                className="flex items-center justify-center w-6 h-6 rounded-full bg-white/5 hover:bg-white/10 text-text-secondary hover:text-white transition-colors"
-              >
-                <span className="material-symbols-outlined text-[16px]">
-                  close
-                </span>
-              </button>
-            )}
-            <kbd className="hidden md:inline-flex h-6 items-center gap-1 rounded border border-border-dark bg-surface-darker px-2 font-mono text-[10px] font-medium text-text-secondary">
-              ESC
-            </kbd>
-          </div>
-
-          {/* Results */}
-          <div
-            ref={resultsRef}
-            className="max-h-[60vh] overflow-y-auto custom-scrollbar"
-          >
-            {!query.trim() ? (
-              <div className="px-6 py-12 text-center">
-                <div className="flex flex-col items-center gap-3">
-                  <div className="size-12 rounded-full bg-primary/10 flex items-center justify-center">
-                    <span className="material-symbols-outlined text-primary text-[28px]">
-                      search
-                    </span>
-                  </div>
-                  <div>
-                    <p className="text-white text-sm font-medium">
-                      Search projects
-                    </p>
-                    <p className="text-text-secondary text-xs mt-1">
-                      Type to search by name, path, category, tags, modules, or technologies
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ) : filteredProjects.length === 0 ? (
-              <div className="px-6 py-12 text-center">
-                <div className="flex flex-col items-center gap-3">
-                  <span className="material-symbols-outlined text-text-secondary text-[40px]">
-                    search_off
-                  </span>
-                  <p className="text-text-secondary text-sm">
-                    No projects found for "{query}"
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="py-2">
-                <div className="px-4 py-2 text-xs font-semibold text-text-secondary uppercase tracking-wider">
-                  Projects ({filteredProjects.length})
-                </div>
-                {filteredProjects.map((project, index) => (
-                  <button
-                    key={project.id}
-                    onClick={() => handleSelectProject(project)}
-                    className={`w-full flex items-center gap-4 px-6 py-3 hover:bg-white/5 transition-colors ${index === selectedIndex ? "bg-white/5" : ""
-                      }`}
-                  >
-                    <div className="flex items-center justify-center size-10 rounded-lg bg-primary/10 text-primary border border-primary/20 flex-shrink-0">
-                      <span className="material-symbols-outlined text-[20px]">
-                        folder
-                      </span>
-                    </div>
-                    <div className="flex-1 text-left min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-white text-sm font-semibold truncate">
-                          {project.name}
-                        </span>
-                        <span className="text-xs px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                          {project.category}
-                        </span>
-                        {project.modules && project.modules.length > 0 && (
-                          <span className="text-xs px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                            {project.modules.length} {project.modules.length === 1 ? "module" : "modules"}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-text-secondary text-xs font-mono truncate">
-                        {project.path}
-                      </p>
-                      {/* Show tags */}
-                      {project.tags.length > 0 && (
-                        <div className="flex gap-1 mt-1.5 flex-wrap">
-                          {project.tags.slice(0, 3).map((tag) => (
-                            <span
-                              key={tag}
-                              className="text-[10px] px-1.5 py-0.5 rounded bg-surface-darker text-text-secondary"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {/* Show technology stack from modules */}
-                      {project.modules && project.modules.length > 0 && (
-                        <div className="flex gap-1 mt-1.5 flex-wrap">
-                          {Array.from(
-                            new Set(
-                              project.modules.flatMap((module) => module.techStack)
-                            )
-                          )
-                            .slice(0, 4)
-                            .map((tech) => (
-                              <span
-                                key={tech}
-                                className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20"
-                              >
-                                {tech}
-                              </span>
-                            ))}
-                        </div>
-                      )}
-                      {/* Show module names if they match search */}
-                      {project.modules && project.modules.length > 0 && query.trim() && (
-                        <div className="flex gap-1 mt-1.5 flex-wrap">
-                          {project.modules
-                            .filter((module) =>
-                              module.name.toLowerCase().includes(query.toLowerCase()) ||
-                              module.path.toLowerCase().includes(query.toLowerCase())
-                            )
-                            .slice(0, 2)
-                            .map((module) => (
-                              <span
-                                key={module.id}
-                                className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-1"
-                              >
-                                <span className="material-symbols-outlined text-[10px]">
-                                  folder
-                                </span>
-                                {module.name}
-                              </span>
-                            ))}
-                        </div>
-                      )}
-                    </div>
-                    <span className="material-symbols-outlined text-text-secondary text-[20px]">
-                      arrow_forward
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Footer */}
-          <div className="px-6 py-3 border-t border-border-dark flex items-center justify-between text-xs text-text-secondary">
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-1.5">
-                <kbd className="h-5 px-1.5 rounded border border-border-dark bg-surface-darker font-mono">
-                  ↑↓
-                </kbd>
-                <span>Navigate</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <kbd className="h-5 px-1.5 rounded border border-border-dark bg-surface-darker font-mono">
-                  ↵
-                </kbd>
-                <span>Select</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <kbd className="h-5 px-1.5 rounded border border-border-dark bg-surface-darker font-mono">
-                ESC
-              </kbd>
-              <span>Close</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+/** Simple ranking: prefix > word start > substring > subsequence. */
+function score(text: string, query: string): number {
+	const t = text.toLowerCase();
+	if (t.startsWith(query)) return 100;
+	if (new RegExp(`[\\s/\\\\_.-]${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(t)) return 70;
+	if (t.includes(query)) return 50;
+	let i = 0;
+	for (const ch of t) if (ch === query[i]) i++;
+	return i === query.length ? 20 : 0;
 }
 
+function projectScore(project: Project, query: string): number {
+	const fields: Array<[string, number]> = [
+		[project.name, 1],
+		[project.tags.join(" "), 0.6],
+		[project.category, 0.5],
+		[(project.modules ?? []).map((m) => `${m.name} ${m.techStack.join(" ")}`).join(" "), 0.5],
+		[project.path, 0.4]
+	];
+	return Math.max(...fields.map(([text, weight]) => score(text, query) * weight));
+}
+
+export function Spotlight({ isOpen, onClose }: SpotlightProps) {
+	const { projects, openProject } = useProjects();
+	const now = useNow();
+	const navigate = useNavigate();
+	const [query, setQuery] = useState("");
+	const [selected, setSelected] = useState(0);
+	const inputRef = useRef<HTMLInputElement>(null);
+	const listRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		if (isOpen) {
+			setQuery("");
+			setSelected(0);
+			requestAnimationFrame(() => inputRef.current?.focus());
+		}
+	}, [isOpen]);
+
+	const commands: Item[] = useMemo(
+		() => [
+			{ kind: "command", id: "add", label: "Add project…", icon: "add", run: () => navigate("/", { state: { addProject: true } }) },
+			{ kind: "command", id: "projects", label: "Go to projects", icon: "grid_view", run: () => navigate("/") },
+			{ kind: "command", id: "settings", label: "Open settings", icon: "settings", run: () => navigate("/settings") },
+			{ kind: "command", id: "widget", label: "Toggle desktop widget", icon: "widgets", run: () => window.dockevWindow?.widget.toggle() }
+		],
+		[navigate]
+	);
+
+	const items: Item[] = useMemo(() => {
+		const q = query.trim().toLowerCase();
+		const live = projects.filter((p) => !p.archived);
+		if (!q) {
+			const recent = [...live].sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0)).slice(0, 6);
+			return [...recent.map((project) => ({ kind: "project" as const, project, score: 0 })), ...commands];
+		}
+		const matches = projects
+			.map((project) => ({ kind: "project" as const, project, score: projectScore(project, q) - (project.archived ? 30 : 0) }))
+			.filter((m) => m.score > 0)
+			.sort((a, b) => b.score - a.score || (b.project.lastOpenedAt ?? 0) - (a.project.lastOpenedAt ?? 0))
+			.slice(0, 20);
+		const cmds = commands.filter((c) => c.kind === "command" && score(c.label, q) > 0);
+		return [...matches, ...cmds];
+	}, [query, projects, commands]);
+
+	useEffect(() => {
+		listRef.current?.querySelector<HTMLElement>(`[data-index="${selected}"]`)?.scrollIntoView({ block: "nearest" });
+	}, [selected]);
+
+	const activate = (item: Item | undefined, mode: "open" | "details" | "terminal" = "open") => {
+		if (!item) return;
+		onClose();
+		if (item.kind === "command") return item.run();
+		if (mode === "details") navigate(`/project/${item.project.id}`);
+		else openProject(item.project, mode === "terminal" ? { ideId: "terminal" } : undefined);
+	};
+
+	const onKeyDown = (e: React.KeyboardEvent) => {
+		if (e.key === "Escape") onClose();
+		else if (e.key === "ArrowDown") {
+			e.preventDefault();
+			setSelected((s) => Math.min(items.length - 1, s + 1));
+		} else if (e.key === "ArrowUp") {
+			e.preventDefault();
+			setSelected((s) => Math.max(0, s - 1));
+		} else if (e.key === "Enter") {
+			e.preventDefault();
+			activate(items[selected], e.shiftKey ? "details" : e.metaKey || e.ctrlKey ? "terminal" : "open");
+		}
+	};
+
+	if (!isOpen) return null;
+	const firstCommand = items.findIndex((i) => i.kind === "command");
+
+	return (
+		<div className="fixed inset-0 z-[90] flex items-start justify-center px-6 pt-[14vh]" onKeyDown={onKeyDown}>
+			<div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
+			<div role="dialog" aria-modal="true" aria-label="Command palette" className="relative w-full max-w-[600px] overflow-hidden rounded-2xl border border-border-strong bg-surface-dark shadow-popover" style={{ animation: "fadeInSlide 0.12s ease-out" }}>
+				<div className="flex items-center gap-3 border-b border-border-dark px-4">
+					<Symbol name="search" size={18} className="text-text-muted" />
+					<input
+						ref={inputRef}
+						value={query}
+						onChange={(e) => {
+							setQuery(e.target.value);
+							setSelected(0);
+						}}
+						placeholder="Search projects, tags, modules or commands…"
+						aria-label="Search"
+						className="h-12 flex-1 bg-transparent text-[15px] text-text-primary outline-none placeholder:text-text-muted"
+					/>
+					<kbd className="kbd">Esc</kbd>
+				</div>
+
+				<div ref={listRef} role="listbox" className="custom-scrollbar max-h-[380px] overflow-y-auto p-1.5">
+					{items.length === 0 && <p className="px-3 py-8 text-center text-text-muted">No results for “{query}”</p>}
+					{items.map((item, index) => (
+						<div key={item.kind === "project" ? item.project.id : item.id}>
+							{index === 0 && item.kind === "project" && <div className="section-label px-2.5 pb-1 pt-1.5">{query ? "Projects" : "Recent"}</div>}
+							{index === firstCommand && <div className="section-label px-2.5 pb-1 pt-2.5">Commands</div>}
+							<button
+								data-index={index}
+								role="option"
+								aria-selected={index === selected}
+								onMouseMove={() => setSelected(index)}
+								onClick={(e) => activate(item, e.shiftKey ? "details" : "open")}
+								className={`flex h-11 w-full items-center gap-3 rounded-lg px-2.5 text-left ${index === selected ? "bg-elevated" : ""}`}
+							>
+								{item.kind === "project" ? (
+									<>
+										<span className="size-2 flex-none rounded-full" style={{ backgroundColor: item.project.color || categoryColor(item.project.category) || DEFAULT_PROJECT_COLOR }} />
+										<span className="min-w-0 flex-1">
+											<span className="block truncate font-medium">
+												{item.project.name}
+												{item.project.archived && <span className="ml-2 text-2xs text-text-muted">archived</span>}
+											</span>
+											<span className="block truncate font-mono text-2xs text-text-muted">{displayPath(item.project.path)}</span>
+										</span>
+										<span className="text-2xs text-text-muted">{formatTimeAgo(item.project.lastOpenedAt, now, "")}</span>
+									</>
+								) : (
+									<>
+										<span className="flex w-2 justify-center text-text-secondary">
+											<Symbol name={item.icon} size={16} />
+										</span>
+										<span className="flex-1">{item.label}</span>
+									</>
+								)}
+							</button>
+						</div>
+					))}
+				</div>
+
+				<div className="flex gap-4 border-t border-border-dark px-4 py-2 text-2xs text-text-muted">
+					<span>
+						<kbd className="kbd">↵</kbd> open
+					</span>
+					<span>
+						<kbd className="kbd">⇧ ↵</kbd> details
+					</span>
+					<span>
+						<kbd className="kbd">{modKey} ↵</kbd> terminal
+					</span>
+				</div>
+			</div>
+		</div>
+	);
+}

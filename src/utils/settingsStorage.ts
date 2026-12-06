@@ -27,19 +27,12 @@ const defaultCategories: Category[] = [
 		name: "Experiments",
 		icon: "science",
 		color: "#F59E0B" // amber
-	},
-	{
-		id: "archived",
-		name: "Archived",
-		icon: "archive",
-		color: "#6B7280" // gray
 	}
 ];
 
 const defaultSettings: Settings = {
 	defaultIde: "vscode",
 	autoTechStackDetection: true,
-	theme: "dark",
 	customIdes: [],
 	defaultPackageManager: "npm",
 	categories: defaultCategories
@@ -55,12 +48,17 @@ export const settingsStorage = {
 			if (stored) {
 				const parsed = JSON.parse(stored);
 				// Merge with defaults to ensure all fields exist
-				return { ...defaultSettings, ...parsed };
+				const merged: Settings & { theme?: unknown } = { ...defaultSettings, ...parsed };
+				delete merged.theme; // light theme was removed (Graphite is dark-only)
+				// "Archived" is a project flag now, not a category
+				merged.categories = (merged.categories ?? []).filter((c) => c.id !== "archived");
+				merged.customIdes = Array.isArray(merged.customIdes) ? merged.customIdes : [];
+				return merged;
 			}
 		} catch (error) {
 			console.error("Error reading settings from localStorage:", error);
 		}
-		return defaultSettings;
+		return { ...defaultSettings, categories: [...defaultCategories], customIdes: [] };
 	},
 
 	/**
@@ -71,12 +69,7 @@ export const settingsStorage = {
 			localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 		} catch (error) {
 			console.error("Error saving settings to localStorage:", error);
-			if (
-				error instanceof DOMException &&
-				error.name === "QuotaExceededError"
-			) {
-				alert("Storage quota exceeded. Please clear some data.");
-			}
+
 		}
 	},
 

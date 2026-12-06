@@ -9,6 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- New minimal "Graphite" design across the app (list/grid views, pinned favorites, calmer detail page)
+- Command palette with ranking, recent projects and commands (`Ctrl/Cmd+K`)
+- Favorites, archive (as a project flag), personal notes per project
+- Keyboard navigation: `↵` open, `Ctrl+↵` terminal, `⇧↵` details, `1–9` open with nth IDE
+- Drag & drop a folder onto the window to add it
+- Missing-folder detection with "Relink folder"
+- Git: untracked/staged/conflicted files, ahead/behind, detached HEAD, "Trust folder" for dubious-ownership repos
+- Rendered README (GitHub-flavored markdown)
+- Live install output and real exit status for dependency installs; bun support
+- Backup/restore (projects + settings) in Settings
+- Content-Security-Policy for packaged builds; fonts and icons bundled offline
+
+### Changed
+
+- Main process rewritten in TypeScript (compiled with tsc); sandboxed renderer and validated IPC
+- Launching IDEs/terminals no longer goes through a shell (fixes paths with spaces and `.cmd` shims on Windows)
+- Folder moves verify the copy before deleting the source; cross-drive moves supported
+- Settings save automatically; "last opened" is updated for every launch path (app, widget, tray)
+- Widget reads the shared library read-only (no more overwriting the main window's data)
+
+### Removed
+
+- Light/system theme (never fully implemented)
+- "Archived" category (replaced by the archive flag; migrated automatically)
+- lucide-react dependency
+
+### Fixed
+
+- Module paths were joined incorrectly on Windows
+- Tests failed on recent Node versions (in-memory localStorage in test setup)
+
+## [1.0.1]
+
+### Fixed
+
+- Packaging fixes
+
 ## [1.0.0] - 2026-01-01
 
 ### Added
@@ -16,7 +53,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Production Ready**: Full build configuration for Windows, macOS, and Linux
 - **Single Instance Lock**: Stables app behavior by preventing multiple instances
 - **Minimize to Tray**: Keeps the app accessible via system tray instead of fully quitting
-- **Auto-Updater Support**: Basic configuration for future updates
 - **Performance Improvements**: Optimized widget loading and state persistence
 
 ## [0.2.0]

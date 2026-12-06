@@ -1,20 +1,19 @@
 import type { Category } from "./Category";
 
-export type Theme = "dark" | "light" | "system";
+export type PackageManager = "npm" | "yarn" | "pnpm" | "bun";
 
 export type IDE = {
-  id: string;
-  name: string;
-  command: string;
-  isDefault?: boolean;
+	id: string;
+	name: string;
+	/** Executable name on PATH or an absolute path to the executable. */
+	command: string;
+	isDefault?: boolean;
 };
 
 export type Settings = {
-  defaultIde: string;
-  autoTechStackDetection: boolean;
-  theme: Theme;
-  customIdes: IDE[];
-  defaultPackageManager?: "npm" | "yarn" | "pnpm";
-  categories: Category[];
+	defaultIde: string;
+	autoTechStackDetection: boolean;
+	customIdes: IDE[];
+	defaultPackageManager?: PackageManager;
+	categories: Category[];
 };
-

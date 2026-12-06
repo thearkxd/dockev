@@ -4,7 +4,7 @@
 
 Dockev is a beautiful, local-first desktop application that helps developers organize, discover, and instantly launch their projects. Say goodbye to hunting through folders and hello to a streamlined workflow! ✨
 
-![Dockev](https://img.shields.io/badge/version-1.0.0-blue)
+![Dockev](https://img.shields.io/badge/version-1.0.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
@@ -28,11 +28,11 @@ Ever found yourself:
 ### 🎯 Core Features
 
 - **📁 Project Management**: Add, organize, and categorize all your projects in one place
-- **🔍 Spotlight Search**: macOS Spotlight-like search that finds projects instantly (press `Cmd/Ctrl + K`)
+- **🔍 Command Palette**: Fuzzy search over projects, tags, modules and commands (`Cmd/Ctrl + K`) — `↵` opens in your IDE, `⇧↵` shows details, `Ctrl↵` opens a terminal
 - **💻 Multi-IDE Support**: Open projects in VS Code, Cursor, WebStorm, or any custom IDE
 - **🔧 Tech Stack Detection**: Automatically detects technologies in your projects
 - **📊 Project Insights**: View project stats, Git status, and module information
-- **🎨 Beautiful UI**: Modern, dark-themed interface that's easy on the eyes
+- **🎨 Calm UI**: A minimal dark interface (Graphite) with list and grid views, favorites and keyboard navigation
 - **⚡ Fast & Lightweight**: Built with Electron and React for snappy performance
 
 ### 🚀 Advanced Features
@@ -42,7 +42,8 @@ Ever found yourself:
 - **🌐 GitHub Integration**: Quick access to open projects on GitHub
 - **⚙️ Customizable**: Configure dev server commands, environment variables, and more
 - **🏷️ Smart Categorization**: Organize projects by category (Web, Backend, Mobile, etc.)
-- **📝 Project Details**: View README, package.json info, and project statistics
+- **📝 Project Details**: Rendered README, package.json info, project statistics and personal notes
+- **⭐ Favorites & Archive**: Pin the projects you use daily, archive the ones you don't
 - **🎯 Context Menus**: Right-click on projects for quick actions
 
 ### 🖥️ Desktop Widget (New!)
@@ -64,7 +65,7 @@ Ever found yourself:
 
 ### Prerequisites
 
-- **Node.js** 18+ and npm
+- **Node.js** 22+ and npm
 - **Git** (for Git integration features)
 - Your favorite IDE(s) installed (VS Code, Cursor, WebStorm, etc.)
 
@@ -118,7 +119,7 @@ Ever found yourself:
 
 ### Quick Actions
 
-- **Open Project**: Click on any project card to open it in your default IDE
+- **Open Project**: Click a project to see its details; press `↵` (or the Open button) to open it in its IDE
 - **Search**: Press `Cmd/Ctrl + K` to open Spotlight search
 - **Context Menu**: Right-click on any project for more options:
   - Open in specific IDE
@@ -129,7 +130,7 @@ Ever found yourself:
 ### Managing Projects
 
 - **View Details**: Click on a project to see its full details page
-- **Configure**: Click the "Config" button to customize dev server commands and environment variables
+- **Configure**: Use “Edit project” (⋯ menu) to change the folder, IDE, dev server command and environment variables
 - **Manage Tech Stack**: Add, remove, or update technology versions
 - **View Git Changes**: See all pending changes and diffs directly in the app
 
@@ -140,7 +141,8 @@ Access settings by clicking the gear icon in the sidebar:
 - Set your default IDE
 - Add custom IDEs
 - Configure auto tech-stack detection
-- Customize appearance (dark/light/system theme)
+- Choose the fallback package manager
+- Back up / restore your projects as JSON
 
 ---
 
@@ -163,10 +165,13 @@ Test files are located in `src/**/__tests__/` directories.
 ```
 dockev/
 ├── electron/             # Electron main process
-│   ├── main.ts           # Main process entry point
-│   └── preload.js        # Preload script
+│   ├── main.ts           # Main process entry (windows, tray, shortcuts)
+│   ├── ipc/              # git, launch, project IPC handlers
+│   ├── lib/              # process spawning, path validation, IPC guard
+│   └── preload.js        # Sandboxed preload (context bridge)
 ├── src/                  # React application
-│   ├── components/       # UI components
+│   ├── components/       # UI components (ui/, project/, modals/, layout/)
+│   ├── state/            # ProjectsContext (single source of truth)
 │   ├── pages/            # Page components
 │   ├── types/            # TypeScript types
 │   └── utils/            # Utility functions
@@ -221,6 +226,7 @@ dockev/
 
 - Ensure Git is installed: `git --version`
 - Verify the project is a Git repository: `git status`
+- If git reports *dubious ownership* (folder created by another Windows user), use **Trust folder…** on the project page
 - Check Git remote URL is configured correctly
 
 ---
@@ -237,7 +243,7 @@ npm run build
 npm run build:electron
 ```
 
-**Note**: `electron-builder` configuration is not included by default. You'll need to add an `electron-builder` configuration to `package.json` or create an `electron-builder.yml` file for platform-specific builds.
+Installers are written to `release/` (NSIS on Windows, DMG on macOS, AppImage on Linux). The electron-builder configuration lives in the `build` section of `package.json`.
 
 ---
 

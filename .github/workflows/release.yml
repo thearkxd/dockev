@@ -1,4 +1,4 @@
-name: Build Dockev (Windows & macOS)
+name: Release
 
 on:
   push:
@@ -10,32 +10,26 @@ jobs:
   build:
     name: Build on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    env:
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build Electron app
-        run: npm run build:electron
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:run
+      - run: npm run build:electron
+      - uses: actions/upload-artifact@v4
         with:
           name: dockev-${{ matrix.os }}
-          path: release/
-    env:
-     GH_TOKEN: ${{ secrets.GH_TOKEN }}
-    
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+          if-no-files-found: error

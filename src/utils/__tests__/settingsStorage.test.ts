@@ -16,8 +16,8 @@ describe("settingsStorage", () => {
 			const settings = settingsStorage.getSettings();
 			expect(settings.defaultIde).toBe("vscode"); // Default IDE can still be set, but not in getAllIDEs
 			expect(settings.autoTechStackDetection).toBe(true);
-			expect(settings.theme).toBe("dark");
-			expect(settings.categories).toHaveLength(5);
+			expect(settings).not.toHaveProperty("theme");
+			expect(settings.categories).toHaveLength(4);
 			expect(settings.customIdes).toEqual([]); // No default IDEs, only custom ones
 		});
 	});
@@ -39,10 +39,14 @@ describe("settingsStorage", () => {
 			expect(settings.defaultIde).toBe("webstorm");
 		});
 
-		it("should update theme setting", () => {
-			settingsStorage.updateSetting("theme", "light");
+		it("should drop the legacy theme setting and archived category", () => {
+			localStorage.setItem(
+				"dockev_settings",
+				JSON.stringify({ theme: "light", categories: [{ id: "archived", name: "Archived", icon: "archive", color: "#000" }] })
+			);
 			const settings = settingsStorage.getSettings();
-			expect(settings.theme).toBe("light");
+			expect(settings).not.toHaveProperty("theme");
+			expect(settings.categories).toEqual([]);
 		});
 	});
 

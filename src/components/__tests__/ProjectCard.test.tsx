@@ -1,70 +1,69 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { ProjectCard } from '../project/ProjectCard';
-import type { Project } from '../../types/Project';
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { ProjectGridCard, ProjectRow, type ProjectItemProps } from "../project/ProjectCard";
+import type { Project } from "../../types/Project";
 
-// Mock window.dockevWindow
-vi.stubGlobal('dockevWindow', {
-  git: {
-    getRemoteUrl: vi.fn(),
-  },
+vi.stubGlobal("dockevWindow", { git: { getSummary: vi.fn().mockResolvedValue(null) } });
+
+const project: Project = {
+	id: "1",
+	name: "Test Project",
+	path: "/test/path",
+	category: "Web",
+	tags: ["React", "TypeScript"],
+	defaultIde: "vscode",
+	color: "#6366F1",
+	description: "A test project"
+};
+
+function props(overrides: Partial<ProjectItemProps> = {}): ProjectItemProps {
+	return {
+		project,
+		now: Date.now(),
+		onSelect: vi.fn(),
+		onOpen: vi.fn(),
+		onOpenTerminal: vi.fn(),
+		onContextMenu: vi.fn(),
+		...overrides
+	};
+}
+
+describe("ProjectGridCard", () => {
+	it("renders name, description and stack", () => {
+		render(<ProjectGridCard {...props()} />);
+		expect(screen.getByText("Test Project")).toBeInTheDocument();
+		expect(screen.getByText("A test project")).toBeInTheDocument();
+		expect(screen.getByText(/React/)).toBeInTheDocument();
+	});
+
+	it("opens on Enter and shows details on Shift+Enter", () => {
+		const p = props();
+		render(<ProjectGridCard {...p} />);
+		const card = screen.getByText("Test Project").closest("[data-project-item]") as HTMLElement;
+		fireEvent.keyDown(card, { key: "Enter" });
+		expect(p.onOpen).toHaveBeenCalledWith(project);
+		fireEvent.keyDown(card, { key: "Enter", shiftKey: true });
+		expect(p.onSelect).toHaveBeenCalledWith(project);
+	});
+
+	it("opens a terminal on Ctrl+Enter", () => {
+		const p = props();
+		render(<ProjectGridCard {...p} />);
+		const card = screen.getByText("Test Project").closest("[data-project-item]") as HTMLElement;
+		fireEvent.keyDown(card, { key: "Enter", ctrlKey: true });
+		expect(p.onOpenTerminal).toHaveBeenCalledWith(project);
+	});
 });
 
-vi.stubGlobal('dockevShell', {
-  openFolder: vi.fn(),
+describe("ProjectRow", () => {
+	it("shows the never-opened state", () => {
+		render(<ProjectRow {...props()} />);
+		expect(screen.getByText("Test Project")).toBeInTheDocument();
+		expect(screen.getByText(/never/i)).toBeInTheDocument();
+	});
+
+	it("marks missing folders", () => {
+		render(<ProjectRow {...props({ missing: true })} />);
+		expect(screen.getByText(/missing/i)).toBeInTheDocument();
+	});
 });
-
-describe('ProjectCard', () => {
-  const mockProject: Project = {
-    id: '1',
-    name: 'Test Project',
-    path: '/test/path',
-    category: 'Web',
-    tags: ['react', 'typescript'],
-    defaultIde: 'vscode',
-    color: '#6366F1',
-    description: 'A test project',
-  };
-
-  it('should render project name', () => {
-    render(<ProjectCard project={mockProject} />);
-    expect(screen.getByText('Test Project')).toBeInTheDocument();
-  });
-
-  it('should render project description', () => {
-    render(<ProjectCard project={mockProject} />);
-    expect(screen.getByText('A test project')).toBeInTheDocument();
-  });
-
-  it('should render project category', () => {
-    render(<ProjectCard project={mockProject} />);
-    expect(screen.getByText('Web')).toBeInTheDocument();
-  });
-
-  it('should render project tags', () => {
-    render(<ProjectCard project={mockProject} />);
-    expect(screen.getByText('react')).toBeInTheDocument();
-    expect(screen.getByText('typescript')).toBeInTheDocument();
-  });
-
-  it('should call onClick when card is clicked', () => {
-    const handleClick = vi.fn();
-    render(<ProjectCard project={mockProject} onClick={handleClick} />);
-    const card = screen.getByText('Test Project').closest('div');
-    if (card) {
-      card.click();
-      expect(handleClick).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  it('should display formatted path', () => {
-    const longPathProject: Project = {
-      ...mockProject,
-      path: 'C:\\Users\\Test\\Desktop\\VeryLongPath\\Project',
-    };
-    render(<ProjectCard project={longPathProject} />);
-    // Path should be formatted/truncated
-    expect(screen.getByText(/C:\\/)).toBeInTheDocument();
-  });
-});
-

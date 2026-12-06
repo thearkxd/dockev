@@ -1,389 +1,247 @@
-import { useState, useEffect } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import type { Project } from "../../types/Project";
-import { ProjectCardContextMenu } from "./ProjectCardContextMenu";
+import type { GitSummary } from "../../types/window";
+import { useGitSummary } from "../../hooks/useGitSummary";
+import { formatTimeAgo } from "../../utils/time";
+import { displayPath } from "../../utils/pathUtils";
 import { settingsStorage } from "../../utils/settingsStorage";
+import { DEFAULT_PROJECT_COLOR } from "../../utils/colorUtils";
+import { Symbol } from "../ui/Symbol";
 
-interface ProjectCardProps {
-  project: Project;
-  onClick?: () => void;
-  onOpenIDE?: (projectPath: string, ide: string) => Promise<void>;
-  onRevealInExplorer?: (projectPath: string) => Promise<void>;
-  onArchive?: (projectId: string) => void;
-  onEditProject?: (projectId: string) => void;
-  onDelete?: (projectId: string) => void;
+// ─── Shared bits ─────────────────────────────────────────────────────────────
+
+export function categoryColor(category: string): string | undefined {
+	return settingsStorage.getCategories().find((c) => c.name === category)?.color;
 }
 
-export const ProjectCard = ({
-  project,
-  onClick,
-  onOpenIDE,
-  onRevealInExplorer,
-  onEditProject,
-  onArchive,
-  onDelete,
-}: ProjectCardProps) => {
-  const [contextMenu, setContextMenu] = useState<{
-    isOpen: boolean;
-    position: { x: number; y: number };
-  }>({ isOpen: false, position: { x: 0, y: 0 } });
-  const [gitRemoteUrl, setGitRemoteUrl] = useState<string | null>(null);
-  const getCategoryIcon = (category: string) => {
-    switch (category.toLowerCase()) {
-      case "backend":
-        return "dns";
-      case "web":
-        return "web";
-      case "mobile":
-        return "smartphone";
-      case "experiments":
-        return "science";
-      default:
-        return "folder";
-    }
-  };
+/** Technologies shown for a project: explicit tags first, then module tech. */
+export function projectStack(project: Project): string[] {
+	const stack = new Set<string>(project.tags);
+	project.modules?.forEach((m) => m.techStack.forEach((t) => stack.add(t)));
+	return [...stack];
+}
 
-  const getTagColor = (tag: string) => {
-    const colors: Record<
-      string,
-      { bg: string; border: string; dot: string; text: string }
-    > = {
-      node: {
-        bg: "bg-green-500/10",
-        border: "border-green-500/20",
-        dot: "bg-green-500",
-        text: "text-green-400",
-      },
-      express: {
-        bg: "bg-yellow-500/10",
-        border: "border-yellow-500/20",
-        dot: "bg-yellow-500",
-        text: "text-yellow-400",
-      },
-      react: {
-        bg: "bg-cyan-400/10",
-        border: "border-cyan-400/20",
-        dot: "bg-cyan-400",
-        text: "text-cyan-400",
-      },
-      tailwind: {
-        bg: "bg-blue-400/10",
-        border: "border-blue-400/20",
-        dot: "bg-blue-400",
-        text: "text-blue-400",
-      },
-      expo: {
-        bg: "bg-white/10",
-        border: "border-white/20",
-        dot: "bg-white",
-        text: "text-white",
-      },
-      typescript: {
-        bg: "bg-blue-500/10",
-        border: "border-blue-500/20",
-        dot: "bg-blue-500",
-        text: "text-blue-400",
-      },
-      python: {
-        bg: "bg-yellow-400/10",
-        border: "border-yellow-400/20",
-        dot: "bg-yellow-400",
-        text: "text-yellow-400",
-      },
-      pytorch: {
-        bg: "bg-orange-500/10",
-        border: "border-orange-500/20",
-        dot: "bg-orange-500",
-        text: "text-orange-400",
-      },
-    };
-    return (
-      colors[tag.toLowerCase()] || {
-        bg: "bg-white/10",
-        border: "border-white/20",
-        dot: "bg-white",
-        text: "text-white",
-      }
-    );
-  };
+export function GitStatusLabel({ summary, missing }: { summary: GitSummary | null | undefined; missing?: boolean }) {
+	if (missing) {
+		return (
+			<span className="flex items-center gap-1.5 text-warning">
+				<Symbol name="warning" size={14} />
+				Folder missing
+			</span>
+		);
+	}
+	if (summary === undefined) return <span className="text-text-muted">…</span>;
+	if (summary === null) {
+		return (
+			<span className="flex items-center gap-1.5 text-text-muted">
+				<span className="status-dot bg-border-strong" />
+				No repo
+			</span>
+		);
+	}
+	const dirty = summary.changes > 0;
+	return (
+		<span className="flex items-center gap-1.5 text-text-secondary">
+			<span className={`status-dot ${dirty ? "bg-warning" : "bg-success"}`} />
+			{dirty ? `${summary.changes} change${summary.changes === 1 ? "" : "s"}` : "Clean"}
+			{summary.behind > 0 && <span className="text-text-muted">↓{summary.behind}</span>}
+			{summary.ahead > 0 && <span className="text-text-muted">↑{summary.ahead}</span>}
+		</span>
+	);
+}
 
-  const [currentTime, setCurrentTime] = useState(() => Date.now());
+export function BranchLabel({ summary }: { summary: GitSummary | null | undefined }) {
+	if (!summary) return <span className="text-text-muted">—</span>;
+	return (
+		<span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-text-secondary" title={summary.branch}>
+			<Symbol name="alt_route" size={13} className="flex-none text-text-muted" />
+			<span className="truncate">{summary.detached ? "detached" : summary.branch}</span>
+		</span>
+	);
+}
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentTime(Date.now());
-    }, 60000); // Update every minute
-    return () => clearInterval(interval);
-  }, []);
+export interface ProjectItemProps {
+	project: Project;
+	now: number;
+	missing?: boolean;
+	onSelect: (project: Project) => void;
+	onOpen: (project: Project) => void;
+	onOpenTerminal: (project: Project) => void;
+	onContextMenu: (project: Project, e: MouseEvent) => void;
+	onToggleFavorite?: (project: Project) => void;
+}
 
-  // Load git remote URL
-  useEffect(() => {
-    const loadGitRemoteUrl = async () => {
-      try {
-        if (window.dockevWindow?.git?.getRemoteUrl) {
-          const remoteUrl = await window.dockevWindow.git.getRemoteUrl(project.path);
-          setGitRemoteUrl(remoteUrl);
-        }
-      } catch (error) {
-        console.error("Error loading git remote URL:", error);
-      }
-    };
-    loadGitRemoteUrl();
-  }, [project.path]);
+function handleItemKeys(e: KeyboardEvent, props: ProjectItemProps) {
+	if (e.key === "Enter") {
+		e.preventDefault();
+		if (e.metaKey || e.ctrlKey) props.onOpenTerminal(props.project);
+		else if (e.shiftKey) props.onSelect(props.project);
+		else props.onOpen(props.project);
+	}
+}
 
-  const formatTimeAgo = (timestamp?: number) => {
-    if (!timestamp) return "Not opened yet";
-    const diff = currentTime - timestamp;
-    const hours = Math.floor(diff / (1000 * 60 * 60));
-    const days = Math.floor(hours / 24);
-    const weeks = Math.floor(days / 7);
+// ─── List row ────────────────────────────────────────────────────────────────
 
-    if (weeks > 0) return `${weeks} week${weeks > 1 ? "s" : ""} ago`;
-    if (days > 0) return `${days} day${days > 1 ? "s" : ""} ago`;
-    if (hours > 0) return `${hours} hour${hours > 1 ? "s" : ""} ago`;
-    return "Just now";
-  };
+export const ROW_GRID = "grid grid-cols-[minmax(0,2.3fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,0.8fr)_96px] gap-4";
 
-  const isArchived = project.category.toLowerCase() === "archived";
+export function ProjectRow(props: ProjectItemProps) {
+	const { project, now, missing, onSelect, onOpen, onContextMenu } = props;
+	const summary = useGitSummary(project.path);
+	const stack = projectStack(project);
 
-  const formatPath = (path: string) => {
-    // Windows path format: C:\Users\Alperr\Desktop\hizmetino
-    // Show: C:\...\Desktop\hizmetino
+	return (
+		<div
+			role="row"
+			tabIndex={0}
+			data-project-item
+			onClick={() => onSelect(project)}
+			onKeyDown={(e) => handleItemKeys(e, props)}
+			onContextMenu={(e) => onContextMenu(project, e)}
+			className={`${ROW_GRID} group cursor-pointer items-center border-b border-hairline px-4 py-3 last:border-b-0 hover:bg-surface-dark focus-visible:bg-surface-dark focus-visible:outline-none ${project.archived ? "opacity-60" : ""}`}
+		>
+			<div role="cell" className="flex min-w-0 items-center gap-3">
+				<span className="size-2 flex-none rounded-full" style={{ backgroundColor: project.color || categoryColor(project.category) || DEFAULT_PROJECT_COLOR }} />
+				<span className="min-w-0">
+					<span className="flex items-center gap-1.5">
+						<span className="truncate font-medium">{project.name}</span>
+						{project.favorite && <Symbol name="star" size={13} filled className="flex-none text-warning" />}
+					</span>
+					<span className="block truncate font-mono text-2xs text-text-muted" title={project.path}>
+						{displayPath(project.path)}
+					</span>
+				</span>
+			</div>
+			<div role="cell" className="min-w-0">
+				<BranchLabel summary={missing ? null : summary} />
+			</div>
+			<div role="cell">
+				<GitStatusLabel summary={summary} missing={missing} />
+			</div>
+			<div role="cell" className="flex min-w-0 gap-1.5 overflow-hidden">
+				{stack.slice(0, 2).map((tech) => (
+					<span key={tech} className="chip">
+						{tech}
+					</span>
+				))}
+				{stack.length > 2 && <span className="chip">+{stack.length - 2}</span>}
+			</div>
+			<div role="cell" className="text-text-muted">
+				{formatTimeAgo(project.lastOpenedAt, now)}
+			</div>
+			<div role="cell" className="flex justify-end">
+				<button
+					onClick={(e) => {
+						e.stopPropagation();
+						onOpen(project);
+					}}
+					disabled={missing}
+					className="btn-secondary h-7 px-2.5 text-xs opacity-80 group-hover:opacity-100"
+				>
+					Open
+					<kbd className="font-mono text-[10px] text-text-muted">↵</kbd>
+				</button>
+			</div>
+		</div>
+	);
+}
 
-    const parts = path.split(/[/\\]/).filter(Boolean);
+// ─── Pinned card ─────────────────────────────────────────────────────────────
 
-    if (parts.length <= 3) {
-      // If path is short enough, show as is
-      return path;
-    }
+export function PinnedCard(props: ProjectItemProps) {
+	const { project, now, missing, onSelect, onContextMenu, onToggleFavorite } = props;
+	const summary = useGitSummary(project.path);
+	const color = project.color || categoryColor(project.category) || DEFAULT_PROJECT_COLOR;
 
-    // Get drive letter (first part, e.g., "C:")
-    const drive = parts[0];
+	return (
+		<div
+			tabIndex={0}
+			data-project-item
+			onClick={() => onSelect(project)}
+			onKeyDown={(e) => handleItemKeys(e, props)}
+			onContextMenu={(e) => onContextMenu(project, e)}
+			className="card group flex cursor-pointer flex-col gap-3.5 p-4 transition-colors hover:border-border-strong focus-visible:border-border-strong focus-visible:outline-none"
+		>
+			<div className="flex items-center gap-2.5">
+				<div className="flex size-7 flex-none items-center justify-center rounded-lg text-xs font-semibold" style={{ backgroundColor: `${color}1F`, color }}>
+					{project.name.charAt(0).toUpperCase()}
+				</div>
+				<div className="min-w-0 flex-1">
+					<div className="truncate font-medium">{project.name}</div>
+					<div className="truncate font-mono text-2xs text-text-muted">{displayPath(project.path)}</div>
+				</div>
+				<button
+					aria-label="Remove from favorites"
+					onClick={(e) => {
+						e.stopPropagation();
+						onToggleFavorite?.(project);
+					}}
+					className="flex size-7 items-center justify-center rounded-md text-warning hover:bg-elevated"
+				>
+					<Symbol name="star" size={15} filled />
+				</button>
+			</div>
+			<div className="flex items-center gap-3 text-xs">
+				<BranchLabel summary={missing ? null : summary} />
+				<GitStatusLabel summary={summary} missing={missing} />
+				<span className="ml-auto whitespace-nowrap text-text-muted">{formatTimeAgo(project.lastOpenedAt, now)}</span>
+			</div>
+		</div>
+	);
+}
 
-    // Get last 2 segments
-    const lastTwo = parts.slice(-2);
+// ─── Grid card ───────────────────────────────────────────────────────────────
 
-    // Combine: C:\...\Desktop\hizmetino
-    return `${drive}\\...\\${lastTwo.join("\\")}`;
-  };
+export function ProjectGridCard(props: ProjectItemProps) {
+	const { project, now, missing, onSelect, onOpen, onContextMenu } = props;
+	const summary = useGitSummary(project.path);
+	const color = project.color || categoryColor(project.category) || DEFAULT_PROJECT_COLOR;
+	const stack = projectStack(project);
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setContextMenu({
-      isOpen: true,
-      position: { x: e.clientX, y: e.clientY },
-    });
-  };
-
-  const handleOpen = async () => {
-    // Open with default IDE
-    const settings = settingsStorage.getSettings();
-    const defaultIde = settings.defaultIde || project.defaultIde || "vscode";
-
-    if (onOpenIDE) {
-      try {
-        await onOpenIDE(project.path, defaultIde);
-      } catch (error) {
-        console.error("Error opening project:", error);
-      }
-    } else if (onClick) {
-      onClick();
-    }
-  };
-
-  const handleOpenIn = async (ide: string) => {
-    if (onOpenIDE) {
-      try {
-        await onOpenIDE(project.path, ide);
-      } catch (error) {
-        console.error("Error opening project in IDE:", error);
-      }
-    }
-  };
-
-  const handleRevealInExplorer = async () => {
-    if (onRevealInExplorer) {
-      try {
-        await onRevealInExplorer(project.path);
-      } catch (error) {
-        console.error("Error revealing in explorer:", error);
-      }
-    } else if (window.dockevShell?.openFolder) {
-      try {
-        await window.dockevShell.openFolder(project.path);
-      } catch (error) {
-        console.error("Error opening folder:", error);
-      }
-    }
-  };
-
-  const handleEditProject = async () => {
-    if (onEditProject) {
-      await onEditProject(project.id);
-    }
-  };
-
-  const handleArchive = () => {
-    if (onArchive) {
-      onArchive(project.id);
-    }
-  };
-
-  const handleDelete = () => {
-    if (onDelete) {
-      onDelete(project.id);
-    }
-  };
-
-  const handleOpenInGitHub = async () => {
-    if (!gitRemoteUrl) return;
-    
-    // Convert git remote URL to GitHub web URL
-    let url = gitRemoteUrl;
-    if (url.startsWith("git@")) {
-      url = url.replace("git@", "https://").replace(":", "/");
-    }
-    if (url.startsWith("https://github.com") || url.startsWith("http://github.com")) {
-      url = url.replace(/\.git$/, "");
-      if (window.dockevWindow?.openExternal) {
-        await window.dockevWindow.openExternal(url);
-      } else {
-        window.open(url, "_blank");
-      }
-    }
-  };
-
-  const availableIDEs = settingsStorage.getAllIDEs();
-
-  return (
-    <>
-      <div
-        onClick={onClick}
-        onContextMenu={handleContextMenu}
-        className={`group flex flex-col rounded-2xl bg-surface-dark border transition-all duration-300 overflow-hidden relative cursor-pointer hover:shadow-glow ${
-          project.color ? "" : "border-border-dark hover:border-primary/40"
-        } ${isArchived ? "opacity-70 hover:opacity-100" : ""}`}
-        style={
-          project.color
-            ? {
-                borderColor: `${project.color}30`,
-              }
-            : undefined
-        }
-        onMouseEnter={(e) => {
-          if (project.color) {
-            e.currentTarget.style.borderColor = `${project.color}60`;
-          }
-        }}
-        onMouseLeave={(e) => {
-          if (project.color) {
-            e.currentTarget.style.borderColor = `${project.color}30`;
-          }
-        }}
-      >
-        <div
-          className="h-36 w-full bg-cover bg-center relative"
-          style={{
-            backgroundImage: project.color
-              ? `linear-gradient(135deg, ${project.color}15 0%, ${project.color}05 50%, rgba(18, 18, 21, 1) 100%)`
-              : `linear-gradient(180deg, rgba(9, 9, 11, 0) 0%, rgba(18, 18, 21, 1) 100%), url('https://images.unsplash.com/photo-1551650975-87deedd944c3?w=400&h=200&fit=crop')`,
-            backgroundColor: project.color ? `${project.color}10` : undefined,
-          }}
-        >
-          {project.color && (
-            <div
-              className="absolute top-0 left-0 w-full h-1"
-              style={{ backgroundColor: project.color }}
-            />
-          )}
-          {project.category && (
-            <div className="absolute top-4 right-4 z-10">
-              <span className="px-2 py-1 rounded-md bg-black/60 backdrop-blur border border-white/5 text-[10px] font-mono text-white/80 shadow-sm">
-                {project.category}
-              </span>
-            </div>
-          )}
-        </div>
-        <div className="flex flex-col px-6 pb-6 pt-2 gap-5 flex-1 relative">
-          <div className="flex justify-between items-start">
-            <div className="flex flex-col gap-1.5">
-              <h3 className="text-white text-[17px] font-semibold tracking-tight group-hover:text-primary transition-colors">
-                {project.name}
-              </h3>
-              {project.description && (
-                <p className="text-text-secondary text-xs line-clamp-2 mt-1">
-                  {project.description}
-                </p>
-              )}
-              <p className="text-text-secondary text-[11px] font-mono bg-white/5 px-2 py-1 rounded border border-white/5 w-fit max-w-[220px] truncate">
-                {formatPath(project.path)}
-              </p>
-            </div>
-            <div className="p-2 rounded-lg bg-white/5 text-text-secondary border border-white/5">
-              <span className="material-symbols-outlined text-[18px]">
-                {getCategoryIcon(project.category)}
-              </span>
-            </div>
-          </div>
-          <div className="flex gap-2 flex-wrap mt-auto">
-            {project.tags.slice(0, 2).map((tag) => {
-              const colors = getTagColor(tag);
-              return (
-                <div
-                  key={tag}
-                  className={`flex items-center justify-center px-2.5 py-1 rounded-full ${colors.bg} border ${colors.border}`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${colors.dot} mr-2`}
-                  ></span>
-                  <p
-                    className={`${colors.text} text-[11px] font-medium font-mono`}
-                  >
-                    {tag}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex items-center justify-between pt-4 border-t border-white/5 mt-1">
-            <p className="text-text-secondary/70 text-[11px] font-medium flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[14px]">
-                schedule
-              </span>
-              {formatTimeAgo(project.lastOpenedAt)}
-            </p>
-            {isArchived ? (
-              <button className="h-8 px-4 bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold rounded-md flex items-center justify-center transition-colors">
-                Restore
-              </button>
-            ) : (
-              <button className="h-8 pl-3 pr-4 bg-primary text-white text-[11px] font-bold rounded-md flex items-center justify-center gap-1 hover:bg-primary-hover transition-colors shadow-lg shadow-blue-900/20 opacity-0 group-hover:opacity-100 transform translate-y-1 group-hover:translate-y-0 duration-200">
-                <span>Open Project</span>
-                <span className="material-symbols-outlined text-[14px]">
-                  arrow_forward
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-      <ProjectCardContextMenu
-        isOpen={contextMenu.isOpen}
-        position={contextMenu.position}
-        project={project}
-        onClose={() =>
-          setContextMenu({ isOpen: false, position: { x: 0, y: 0 } })
-        }
-        onOpen={handleOpen}
-        onOpenIn={handleOpenIn}
-        onRevealInExplorer={handleRevealInExplorer}
-        onEditProject={handleEditProject}
-        onOpenInGitHub={handleOpenInGitHub}
-        onArchive={handleArchive}
-        onDelete={handleDelete}
-        availableIDEs={availableIDEs}
-        gitRemoteUrl={gitRemoteUrl}
-      />
-    </>
-  );
-};
+	return (
+		<div
+			tabIndex={0}
+			data-project-item
+			onClick={() => onSelect(project)}
+			onKeyDown={(e) => handleItemKeys(e, props)}
+			onContextMenu={(e) => onContextMenu(project, e)}
+			className={`card group flex cursor-pointer flex-col gap-4 p-4 transition-colors hover:border-border-strong focus-visible:border-border-strong focus-visible:outline-none ${project.archived ? "opacity-60" : ""}`}
+		>
+			<div className="flex items-start gap-2.5">
+				<div className="flex size-8 flex-none items-center justify-center rounded-lg text-[13px] font-semibold" style={{ backgroundColor: `${color}1F`, color }}>
+					{project.name.charAt(0).toUpperCase()}
+				</div>
+				<div className="min-w-0 flex-1">
+					<div className="flex items-center gap-1.5">
+						<span className="truncate font-medium">{project.name}</span>
+						{project.favorite && <Symbol name="star" size={13} filled className="flex-none text-warning" />}
+					</div>
+					<div className="truncate font-mono text-2xs text-text-muted">{displayPath(project.path)}</div>
+				</div>
+			</div>
+			{project.description && <p className="line-clamp-2 text-text-secondary">{project.description}</p>}
+			<div className="flex min-h-[22px] flex-wrap gap-1.5">
+				{stack.slice(0, 3).map((tech) => (
+					<span key={tech} className="chip">
+						{tech}
+					</span>
+				))}
+			</div>
+			<div className="mt-auto flex items-center gap-3 border-t border-hairline pt-3 text-xs">
+				<BranchLabel summary={missing ? null : summary} />
+				<GitStatusLabel summary={summary} missing={missing} />
+				<span className="ml-auto whitespace-nowrap text-text-muted">{formatTimeAgo(project.lastOpenedAt, now)}</span>
+				<button
+					onClick={(e) => {
+						e.stopPropagation();
+						onOpen(project);
+					}}
+					disabled={missing}
+					aria-label={`Open ${project.name}`}
+					className="btn-icon size-7"
+				>
+					<Symbol name="arrow_outward" size={16} />
+				</button>
+			</div>
+		</div>
+	);
+}
